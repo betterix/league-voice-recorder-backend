@@ -5,7 +5,10 @@ use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::Value;
 
-use common::{TEST_WEB_PASS, TEST_WEB_USER, TestApp};
+use common::{
+    TEST_UPLOAD_KEY, TEST_WEB_PASS, TEST_WEB_USER, TestApp, build_multipart,
+    generate_valid_mp3_bytes,
+};
 
 fn basic_auth_header(user: &str, pass: &str) -> String {
     let combined = format!("{user}:{pass}");
@@ -125,4 +128,81 @@ async fn test_web_api_endpoints() {
         .unwrap();
     let resp = app.request(req).await;
     assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_web_patch_recording_metadata() {
+    let app = TestApp::new().await;
+    let auth = basic_auth_header(TEST_WEB_USER, TEST_WEB_PASS);
+    let mp3_bytes = generate_valid_mp3_bytes(10);
+    let (body_bytes, content_type) = build_multipart(&[
+        ("file", Some("scrim.mp3"), &mp3_bytes),
+        ("team_tag", None, b"T1"),
+        ("notes", None, b"Initial"),
+    ]);
+
+    // Upload recording via API
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/recordings/8018190555")
+        .header("X-API-Key", TEST_UPLOAD_KEY)
+        .header("Content-Type", &content_type)
+        .body(Body::from(body_bytes))
+        .unwrap();
+    assert_eq!(app.request(req).await.status(), StatusCode::CREATED);
+
+    let patch_payload = serde_json::json!({
+        "team_tag": "G2",
+        "notes": "Edited from web dashboard",
+        "match_date": "2026-12-04"
+    })
+    .to_string();
+
+    // 1. Unauthorized IP -> 404 Cloaked
+    let req = Request::builder()
+        .method("PATCH")
+        .uri("/web/recordings/8018190555")
+        .header("X-Real-IP", "198.51.100.99")
+        .header("Content-Type", "application/json")
+        .body(Body::from(patch_payload.clone()))
+        .unwrap();
+    assert_eq!(app.request(req).await.status(), StatusCode::NOT_FOUND);
+
+    // 2. Allowed IP without Basic Auth -> 401
+    let req = Request::builder()
+        .method("PATCH")
+        .uri("/web/recordings/8018190555")
+        .header("Content-Type", "application/json")
+        .body(Body::from(patch_payload.clone()))
+        .unwrap();
+    assert_eq!(app.request(req).await.status(), StatusCode::UNAUTHORIZED);
+
+    // 3. Valid Basic Auth PATCH -> 200 OK
+    let req = Request::builder()
+        .method("PATCH")
+        .uri("/web/recordings/8018190555")
+        .header("Authorization", &auth)
+        .header("Content-Type", "application/json")
+        .body(Body::from(patch_payload))
+        .unwrap();
+    let resp = app.request(req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let json: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["team_tag"], "G2");
+    assert_eq!(json["notes"], "Edited from web dashboard");
+    assert_eq!(json["match_date"], "2026-12-04");
+
+    // 4. Verify /web/api/recordings returns updated metadata
+    let req = Request::builder()
+        .uri("/web/api/recordings")
+        .header("Authorization", &auth)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.request(req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let list_json: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(list_json["items"][0]["team_tag"], "G2");
+    assert_eq!(list_json["items"][0]["notes"], "Edited from web dashboard");
 }

@@ -1028,6 +1028,39 @@
     </div>
   </div>
 
+  <!-- Edit Metadata Modal -->
+  <div class="modal-overlay" id="edit-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title">Edit Recording Metadata</div>
+        <button class="modal-close" onclick="closeEditModal()">&times;</button>
+      </div>
+      <form id="edit-form" onsubmit="handleEditMetadata(event)">
+        <div class="form-group">
+          <label class="form-label">Game ID</label>
+          <input type="text" id="edit-game-id" class="form-control" readonly style="opacity: 0.7; cursor: not-allowed;">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Team Tag</label>
+          <input type="text" id="edit-team-tag" class="form-control" placeholder="e.g. T1, G2, GEN (leave empty to clear)" maxlength="16">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Scrim Notes</label>
+          <input type="text" id="edit-notes" class="form-control" placeholder="e.g. Scrim Game 2 vs Academy (leave empty to clear)" maxlength="255">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Match Date</label>
+          <input type="text" id="edit-match-date" class="form-control" placeholder="e.g. 2026-12-04 (leave empty to clear)" maxlength="32">
+        </div>
+        <div id="edit-status" style="font-size: 13px; margin-top: 10px; display: none;"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" onclick="closeEditModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="edit-submit-btn">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
     let allRecordings = [];
 
@@ -1163,6 +1196,9 @@
               <button class="btn btn-secondary btn-sm" onclick="playAudio('${encodeURIComponent(r.game_id)}', '${encodeURIComponent(r.team_tag || '')}')" title="Play recording directly in browser">
                 &#9654; Play
               </button>
+              <button class="btn btn-secondary btn-sm" onclick="openEditModal('${encodeURIComponent(r.game_id)}')" title="Edit metadata (Team Tag, Notes, Match Date)">
+                &#9998; Edit
+              </button>
               <a href="/web/download/${encodeURIComponent(r.game_id)}" class="btn btn-secondary btn-sm" download title="Download MP3 file">
                 &#128190; Download
               </a>
@@ -1234,6 +1270,61 @@
 
     function closeUploadModal() {
       document.getElementById('upload-modal').classList.remove('active');
+    }
+
+    function openEditModal(encodedGameId) {
+      const gameId = decodeURIComponent(encodedGameId);
+      const rec = allRecordings.find(r => r.game_id === gameId);
+      document.getElementById('edit-game-id').value = gameId;
+      document.getElementById('edit-team-tag').value = rec && rec.team_tag ? rec.team_tag : '';
+      document.getElementById('edit-notes').value = rec && rec.notes ? rec.notes : '';
+      document.getElementById('edit-match-date').value = rec && rec.match_date ? rec.match_date : '';
+      document.getElementById('edit-status').style.display = 'none';
+      document.getElementById('edit-modal').classList.add('active');
+    }
+
+    function closeEditModal() {
+      document.getElementById('edit-modal').classList.remove('active');
+    }
+
+    async function handleEditMetadata(e) {
+      e.preventDefault();
+      const gameId = document.getElementById('edit-game-id').value;
+      const teamTag = document.getElementById('edit-team-tag').value.trim();
+      const notes = document.getElementById('edit-notes').value.trim();
+      const matchDate = document.getElementById('edit-match-date').value.trim();
+      const statusDiv = document.getElementById('edit-status');
+      const submitBtn = document.getElementById('edit-submit-btn');
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Saving...';
+      statusDiv.style.display = 'block';
+      statusDiv.style.color = 'var(--text-muted)';
+      statusDiv.textContent = 'Updating metadata...';
+
+      try {
+        const res = await fetch(`/web/recordings/${encodeURIComponent(gameId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            team_tag: teamTag || null,
+            notes: notes || null,
+            match_date: matchDate || null
+          })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || 'Update failed');
+        }
+        closeEditModal();
+        await loadRecordings();
+      } catch (err) {
+        statusDiv.style.color = 'var(--danger)';
+        statusDiv.textContent = 'Error: ' + err.message;
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Save Changes';
+      }
     }
 
     function updateFileLabel(input) {

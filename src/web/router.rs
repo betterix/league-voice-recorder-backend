@@ -5,6 +5,7 @@ use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use tracing::warn;
 
+use crate::api::recordings::{UpdateRecordingMetadataRequest, apply_metadata_update};
 use crate::audio::storage::{
     build_range_download_response, delete_recording_file, stream_save_upload, validate_game_id,
 };
@@ -548,6 +549,20 @@ pub async fn web_upload_recording(
     };
 
     Ok((StatusCode::CREATED, Json(metadata)))
+}
+
+pub async fn web_update_recording_metadata(
+    State(state): State<AppState>,
+    Extension(ClientIp(client_ip)): Extension<ClientIp>,
+    headers: HeaderMap,
+    AxumPath(game_id): AxumPath<String>,
+    Json(payload): Json<UpdateRecordingMetadataRequest>,
+) -> Result<Json<RecordingMetadataResponse>, Response> {
+    check_web_auth(&client_ip, &headers, &state).await?;
+    let updated = apply_metadata_update(&state, &game_id, payload)
+        .await
+        .map_err(|err| err.into_response())?;
+    Ok(Json(updated))
 }
 
 pub async fn web_delete_recording(

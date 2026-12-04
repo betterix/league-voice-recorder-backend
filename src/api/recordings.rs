@@ -470,14 +470,13 @@ fn normalize_optional_field(
     }
 }
 
-pub async fn update_recording_metadata(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    AxumPath(game_id): AxumPath<String>,
-    Json(payload): Json<UpdateRecordingMetadataRequest>,
-) -> Result<Json<RecordingMetadataResponse>, (StatusCode, Json<serde_json::Value>)> {
-    require_write(&headers, &state)?;
-    let clean_id = validate_game_id(&game_id).map_err(|e| {
+/// Validates `game_id`, updates metadata fields in SQLite, and returns the updated record.
+pub async fn apply_metadata_update(
+    state: &AppState,
+    game_id: &str,
+    payload: UpdateRecordingMetadataRequest,
+) -> Result<RecordingMetadataResponse, (StatusCode, Json<serde_json::Value>)> {
+    let clean_id = validate_game_id(game_id).map_err(|e| {
         (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "detail": e.to_string() })),
@@ -546,7 +545,18 @@ pub async fn update_recording_metadata(
         rec.team_tag.as_deref().unwrap_or("none")
     );
 
-    Ok(Json(rec.into()))
+    Ok(rec.into())
+}
+
+pub async fn update_recording_metadata(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(game_id): AxumPath<String>,
+    Json(payload): Json<UpdateRecordingMetadataRequest>,
+) -> Result<Json<RecordingMetadataResponse>, (StatusCode, Json<serde_json::Value>)> {
+    require_write(&headers, &state)?;
+    let updated = apply_metadata_update(&state, &game_id, payload).await?;
+    Ok(Json(updated))
 }
 
 pub async fn delete_recording(

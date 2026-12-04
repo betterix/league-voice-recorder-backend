@@ -2,7 +2,7 @@ pub mod auth;
 pub mod router;
 
 use axum::Router;
-use axum::routing::{delete, get, post};
+use axum::routing::{get, patch, post};
 
 use crate::AppState;
 
@@ -22,6 +22,6 @@ pub fn router() -> Router<AppState> {
         .route("/upload/{game_id}", post(router::web_upload_recording))
         .route(
             "/recordings/{game_id}",
-            delete(router::web_delete_recording),
+            patch(router::web_update_recording_metadata).delete(router::web_delete_recording),
         )
 }
