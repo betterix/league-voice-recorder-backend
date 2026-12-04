@@ -1,5 +1,3 @@
-mod common;
-
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -17,9 +15,9 @@ fn test_config_with_webhook(url: Option<String>, events: &str) -> Config {
         environment: "test".to_string(),
         storage_dir: temp.path().join("recordings"),
         db_dir: temp.path().join("db"),
-        upload_key: common::TEST_UPLOAD_KEY.to_string(),
-        pull_key: common::TEST_PULL_KEY.to_string(),
-        admin_key: Some(common::TEST_ADMIN_KEY.to_string()),
+        upload_key: "test-upload-key-secure-random-123456".to_string(),
+        pull_key: "test-pull-key-secure-random-654321".to_string(),
+        admin_key: Some("test-admin-key-secure-random-999999".to_string()),
         ssl_cert: temp.path().join("cert.pem"),
         ssl_key: temp.path().join("key.pem"),
         dev_self_signed_cert: true,
@@ -35,8 +33,8 @@ fn test_config_with_webhook(url: Option<String>, events: &str) -> Config {
         datacenter_block_enabled: true,
         web_enabled: true,
         web_allowed_ips: "127.0.0.1".to_string(),
-        web_username: common::TEST_WEB_USER.to_string(),
-        web_password: common::TEST_WEB_PASS.to_string(),
+        web_username: "admin".to_string(),
+        web_password: "test-web-password-12345".to_string(),
         discord_webhook_url: url,
         discord_notify_events: events.to_string(),
     }
