@@ -8,6 +8,7 @@ use tower::ServiceExt;
 use league_voice_recorder_backend::bot_shield::IPIntelService;
 use league_voice_recorder_backend::config::Config;
 use league_voice_recorder_backend::db::init_db;
+use league_voice_recorder_backend::notifications::DiscordNotifier;
 use league_voice_recorder_backend::security::InMemoryRateLimiter;
 use league_voice_recorder_backend::{AppState, create_app};
 
@@ -62,17 +63,21 @@ impl TestApp {
             web_allowed_ips: "127.0.0.1,::1,testclient,203.0.113.10".to_string(),
             web_username: TEST_WEB_USER.to_string(),
             web_password: TEST_WEB_PASS.to_string(),
+            discord_webhook_url: None,
+            discord_notify_events: "upload,security".to_string(),
         };
 
         let db = init_db(&db_dir.join("recordings.db")).await.unwrap();
         let rate_limiter = InMemoryRateLimiter::new();
         let ip_intel = IPIntelService::new();
+        let discord = DiscordNotifier::from_config(&config);
 
         let state = AppState {
             config: Arc::new(config),
             db,
             rate_limiter,
             ip_intel,
+            discord,
         };
 
         let app = create_app(state.clone());

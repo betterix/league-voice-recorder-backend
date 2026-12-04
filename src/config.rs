@@ -43,6 +43,9 @@ pub struct Config {
     pub web_allowed_ips: String,
     pub web_username: String,
     pub web_password: String,
+
+    pub discord_webhook_url: Option<String>,
+    pub discord_notify_events: String,
 }
 
 impl Config {
@@ -129,6 +132,13 @@ impl Config {
         let web_password = env::var("WEB_PASSWORD")
             .unwrap_or_else(|_| "change-me-secure-web-password".to_string());
 
+        let discord_webhook_url = env::var("DISCORD_WEBHOOK_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let discord_notify_events =
+            env::var("DISCORD_NOTIFY_EVENTS").unwrap_or_else(|_| "upload,security".to_string());
+
         let cfg = Self {
             domain_name,
             port,
@@ -155,6 +165,8 @@ impl Config {
             web_allowed_ips,
             web_username,
             web_password,
+            discord_webhook_url,
+            discord_notify_events,
         };
 
         if cfg.is_production() {
@@ -190,6 +202,7 @@ impl Config {
         if let Some(parent) = self.ssl_cert.parent() {
             std::fs::create_dir_all(parent)?;
         }
+
         Ok(())
     }
 
@@ -253,6 +266,16 @@ impl Config {
                     "Production WEB_PASSWORD is too short (minimum 16 chars required).".to_string(),
                 );
             }
+        }
+
+        if let Some(webhook_url) = &self.discord_webhook_url
+            && !webhook_url.starts_with("https://discord.com/api/webhooks/")
+            && !webhook_url.starts_with("https://discordapp.com/api/webhooks/")
+        {
+            return Err(
+                "DISCORD_WEBHOOK_URL must start with https://discord.com/api/webhooks/ or https://discordapp.com/api/webhooks/."
+                    .to_string(),
+            );
         }
 
         Ok(())

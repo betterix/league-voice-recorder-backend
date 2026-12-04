@@ -548,6 +548,8 @@ pub async fn web_upload_recording(
         sha256: processed.sha256,
     };
 
+    state.discord.notify_upload(&metadata, "Web Dashboard");
+
     Ok((StatusCode::CREATED, Json(metadata)))
 }
 
@@ -581,6 +583,8 @@ pub async fn web_delete_recording(
         .bind(&clean_id)
         .execute(&state.db)
         .await;
+
+    state.discord.notify_delete(&clean_id, "Web Dashboard");
 
     Ok(Json(serde_json::json!({
         "message": format!("Recording '{clean_id}' successfully deleted"),

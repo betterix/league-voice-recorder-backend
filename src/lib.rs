@@ -5,6 +5,7 @@ pub mod audio;
 pub mod bot_shield;
 pub mod config;
 pub mod db;
+pub mod notifications;
 pub mod security;
 pub mod web;
 
@@ -21,6 +22,7 @@ use tracing::{error, info, warn};
 use crate::bot_shield::IPIntelService;
 use crate::config::Config;
 use crate::db::DbPool;
+use crate::notifications::DiscordNotifier;
 use crate::security::{
     InMemoryRateLimiter, authenticate_key, is_scanner_probe, is_trusted_ip, log_activity_event,
 };
@@ -32,6 +34,7 @@ pub struct AppState {
     pub db: DbPool,
     pub rate_limiter: InMemoryRateLimiter,
     pub ip_intel: IPIntelService,
+    pub discord: DiscordNotifier,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,6 +103,7 @@ pub async fn security_middleware(
             .rate_limiter
             .ban_ip_permanent(Some(&state.db), &client_ip, &reason)
             .await;
+        state.discord.notify_security_ban(&client_ip, &reason);
 
         let latency = start.elapsed();
         warn!(

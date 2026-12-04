@@ -431,6 +431,7 @@ pub async fn upload_recording(
         metadata.duration,
         metadata.team_tag.as_deref().unwrap_or("none")
     );
+    state.discord.notify_upload(&metadata, "API");
 
     Ok((StatusCode::CREATED, Json(metadata)))
 }
@@ -599,6 +600,7 @@ pub async fn delete_recording(
         .await;
 
     info!("Deleted recording from database and disk: game_id={clean_id}");
+    state.discord.notify_delete(&clean_id, "API");
 
     Ok(Json(MessageResponse {
         message: format!("Recording '{clean_id}' successfully deleted"),

@@ -6,6 +6,7 @@ use tracing::{info, warn};
 use league_voice_recorder_backend::bot_shield::IPIntelService;
 use league_voice_recorder_backend::config::Config;
 use league_voice_recorder_backend::db::init_db;
+use league_voice_recorder_backend::notifications::DiscordNotifier;
 use league_voice_recorder_backend::security::{
     InMemoryRateLimiter, generate_self_signed_cert, validate_tls_certificates,
 };
@@ -38,6 +39,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ip_intel = IPIntelService::new();
     let _ = ip_intel.load_cache_from_db(&db).await;
 
+    let discord = DiscordNotifier::from_config(&config);
+
     info!(
         "League Voice Recorder Backend v{} initialized",
         env!("CARGO_PKG_VERSION")
@@ -48,6 +51,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db,
         rate_limiter,
         ip_intel,
+        discord,
     };
 
     // TLS Certificate Management
