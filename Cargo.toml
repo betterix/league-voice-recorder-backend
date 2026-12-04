@@ -10,7 +10,7 @@ description = "High-performance centralized remote audio storage service for Lea
 tokio = { version = "1.54", features = ["full"] }
 axum = { version = "0.8", features = ["multipart", "matched-path"] }
 axum-server = { version = "0.9", features = ["tls-rustls"] }
-rustls = { version = "0.23", features = ["ring"] }
+rustls = { version = "0.23", features = ["aws-lc-rs"] }
 tower = { version = "0.5", features = ["util"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
