@@ -6,6 +6,7 @@ pub mod bot_shield;
 pub mod config;
 pub mod db;
 pub mod notifications;
+pub mod pov;
 pub mod security;
 pub mod web;
 
@@ -338,7 +339,7 @@ pub fn create_app(state: AppState) -> Router {
         .nest("/api/v1", api::router());
 
     if state.config.web_enabled {
-        app = app.nest("/web", web::router());
+        app = app.nest("/web", web::router()).nest("/pov", pov::router());
     }
 
     let max_upload_bytes = state.config.max_upload_bytes();

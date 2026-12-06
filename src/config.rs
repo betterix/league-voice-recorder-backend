@@ -41,6 +41,7 @@ pub struct Config {
 
     pub web_enabled: bool,
     pub web_allowed_ips: String,
+    pub web_allowed_countries: String,
     pub web_username: String,
     pub web_password: String,
 
@@ -128,6 +129,10 @@ impl Config {
             .unwrap_or(true);
         let web_allowed_ips =
             env::var("WEB_ALLOWED_IPS").unwrap_or_else(|_| "127.0.0.1,::1".to_string());
+        let web_allowed_countries = env::var("WEB_ALLOWED_COUNTRIES")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let web_username = env::var("WEB_USERNAME").unwrap_or_else(|_| "admin".to_string());
         let web_password = env::var("WEB_PASSWORD")
             .unwrap_or_else(|_| "change-me-secure-web-password".to_string());
@@ -163,6 +168,7 @@ impl Config {
             datacenter_block_enabled,
             web_enabled,
             web_allowed_ips,
+            web_allowed_countries,
             web_username,
             web_password,
             discord_webhook_url,

@@ -16,6 +16,7 @@ RUN apk update && apk upgrade --no-cache && \
 
 COPY Cargo.toml Cargo.lock* ./
 COPY src ./src
+COPY web ./web
 
 RUN cargo build --release && \
     strip target/release/league-voice-recorder-backend
@@ -25,7 +26,7 @@ RUN cargo build --release && \
 # =============================================================================
 FROM alpine:3.24
 
-ARG APP_VERSION=1.3.7
+ARG APP_VERSION=1.4.0
 
 LABEL org.opencontainers.image.title="League Voice Recorder Backend" \
     org.opencontainers.image.description="High-performance centralized direct-port scrim audio backend for League Voice Recorder" \
@@ -43,6 +44,7 @@ RUN apk update && apk upgrade --no-cache && \
     ip6tables \
     su-exec \
     bash \
+    ffmpeg \
     tzdata && \
     rm -f /etc/fail2ban/jail.d/alpine-ssh.conf
 

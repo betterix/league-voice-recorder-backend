@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>POV VOD Player — League Voice Recorder</title>
+  <link rel="icon" type="image/svg+xml" href="/pov/assets/icon.svg" />
+  <link rel="icon" type="image/png" href="/pov/assets/icon.png" />
+  <link rel="shortcut icon" href="/pov/assets/icon.ico" />
+  <style>
+    :root {
+      --bg-base: #090c12;
+      --bg-surface: #111622;
+      --bg-elevated: #171e2e;
+      --bg-hover: #1f293d;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-gold: rgba(200, 170, 110, 0.4);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --gold: #c8aa6e;
+      --cyan: #0ac8b9;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, #111a2e 0%, var(--bg-base) 55%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 24px;
+      background: rgba(17, 22, 34, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      flex-wrap: wrap;
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+
+    .brand-icon {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: linear-gradient(135deg, rgba(200,170,110,0.25), rgba(10,200,185,0.2));
+      border: 1px solid var(--border-gold);
+      display: grid; place-items: center; font-size: 19px;
+    }
+
+    .brand-title { font-weight: 700; letter-spacing: 0.04em; font-size: 15px; color: var(--gold); }
+    .brand-sub { font-size: 12px; color: var(--text-secondary); }
+
+    .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .pill-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 999px;
+      background: var(--bg-elevated); border: 1px solid var(--border);
+      color: var(--text-secondary); font-size: 12px; text-decoration: none;
+      transition: 0.15s ease;
+    }
+    .pill-badge:hover { border-color: var(--border-gold); color: var(--text-primary); }
+
+    .layout { display: grid; grid-template-columns: 330px 1fr; flex: 1; min-height: 0; }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+
+    aside {
+      background: rgba(17, 22, 34, 0.72);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      max-height: calc(100vh - 67px);
+      position: sticky; top: 67px;
+    }
+
+    .sidebar-controls {
+      padding: 14px 16px; border-bottom: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+
+    .search-input {
+      width: 100%; padding: 9px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg-base);
+      color: var(--text-primary); font-size: 13px; outline: none;
+    }
+    .search-input:focus { border-color: var(--cyan); }
+
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; color: var(--text-secondary);
+    }
+
+    .match-list {
+      overflow-y: auto; padding: 10px;
+      display: flex; flex-direction: column; gap: 8px; flex: 1;
+    }
+
+    .match-card {
+      padding: 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg-surface); cursor: pointer; transition: 0.15s ease;
+    }
+    .match-card:hover { background: var(--bg-hover); }
+    .match-card.active {
+      background: linear-gradient(135deg, rgba(200,170,110,0.14), rgba(10,200,185,0.08));
+      border-color: var(--gold);
+    }
+    .match-card.has-pov { border-left: 3px solid var(--cyan); }
+
+    .match-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .game-id { font-weight: 700; font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .pov-badge {
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      background: rgba(10, 200, 185, 0.15); color: var(--cyan);
+      border: 1px solid rgba(10, 200, 185, 0.35);
+    }
+    .pov-badge.empty { background: rgba(100, 116, 139, 0.15); color: var(--text-muted); border-color: transparent; }
+
+    .match-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--text-secondary); }
+    .tag-chip { background: rgba(200, 170, 110, 0.14); color: var(--gold); padding: 1px 6px; border-radius: 4px; font-weight: 600; }
+
+    main { padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 18px; }
+
+    .stage-grid {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 16px;
+      align-items: stretch;
+    }
+    @media (max-width: 1220px) {
+      .stage-grid { grid-template-columns: 1fr; }
+    }
+
+    .notes-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-height: 260px;
+      max-height: 64vh;
+    }
+    .notes-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .notes-title { font-size: 13px; font-weight: 700; color: var(--gold); }
+    .notes-body {
+      padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 10px;
+      flex: 1; min-height: 0; overflow-y: auto;
+    }
+    .notes-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .notes-btn {
+      padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid rgba(10, 200, 185, 0.4); background: rgba(10, 200, 185, 0.14); color: var(--cyan);
+    }
+    .notes-btn:hover { background: rgba(10, 200, 185, 0.24); }
+    .notes-save-btn {
+      margin-left: auto;
+      padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+      border: 1px solid var(--border-gold); background: rgba(200, 170, 110, 0.2); color: var(--gold);
+    }
+    .notes-save-btn:hover { background: rgba(200, 170, 110, 0.32); }
+    .notes-textarea {
+      width: 100%; flex: 1; min-height: 180px; resize: none;
+      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg-base); color: var(--text-primary);
+      font-family: inherit; font-size: 13px; line-height: 1.55; outline: none;
+    }
+    .notes-textarea:focus { border-color: var(--cyan); }
+    .notes-readonly {
+      white-space: pre-wrap; font-size: 13px; line-height: 1.6;
+      color: var(--text-primary); overflow-y: auto; flex: 1;
+    }
+    .ts-jump {
+      display: inline-block; padding: 1px 6px; border-radius: 5px;
+      background: rgba(10, 200, 185, 0.16); color: var(--cyan);
+      border: 1px solid rgba(10, 200, 185, 0.35);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .ts-jump:hover { background: rgba(10, 200, 185, 0.3); }
+    .notes-footer {
+      padding: 8px 14px; border-top: 1px solid var(--border);
+      font-size: 11px; color: var(--text-muted);
+      display: flex; justify-content: space-between; gap: 8px;
+    }
+
+    /* YouTube-style Right-Click Video Panel & Stats for Nerds */
+    .yt-ctx-menu {
+      position: fixed;
+      z-index: 9999;
+      min-width: 230px;
+      background: rgba(20, 24, 34, 0.96);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      padding: 6px 0;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      display: none;
+      font-size: 13px;
+    }
+    .yt-ctx-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      width: 100%; padding: 9px 14px; border: none; background: transparent;
+      color: var(--text-primary); cursor: pointer; text-align: left; font-size: 13px;
+    }
+    .yt-ctx-item:hover { background: rgba(255, 255, 255, 0.08); }
+    .yt-ctx-check { color: var(--cyan); font-weight: 700; }
+    .yt-ctx-sep { height: 1px; background: rgba(255, 255, 255, 0.08); margin: 4px 0; }
+
+    .stats-nerds-overlay {
+      position: absolute; top: 12px; left: 12px; z-index: 20;
+      background: rgba(12, 15, 22, 0.86); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px;
+      padding: 10px 14px; min-width: 260px; max-width: 340px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px; line-height: 1.6; color: #e2e8f0; display: none;
+    }
+    .stats-nerds-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 6px; font-weight: 700; color: var(--gold); font-family: inherit;
+    }
+    .stats-nerds-close {
+      background: transparent; border: none; color: var(--text-secondary);
+      cursor: pointer; font-size: 14px; line-height: 1;
+    }
+
+    .video-stage {
+      background: #000; border-radius: var(--radius); border: 1px solid var(--border);
+      overflow: hidden; position: relative; aspect-ratio: 16 / 9; max-height: 64vh;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+
+    .empty-stage { text-align: center; padding: 40px 24px; color: var(--text-secondary); }
+    .empty-stage h2 { color: var(--text-primary); margin-bottom: 8px; font-size: 18px; }
+
+    .control-bar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+      gap: 12px; background: var(--bg-surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 12px 16px;
+    }
+
+    .match-headline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .match-headline h1 { font-size: 17px; font-weight: 700; }
+
+    .speed-group { display: flex; align-items: center; gap: 6px; }
+    .speed-btn {
+      padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--bg-elevated); color: var(--text-secondary);
+      font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .speed-btn.active { background: rgba(200, 170, 110, 0.2); border-color: var(--gold); color: var(--gold); }
+
+    .section-title {
+      font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--text-secondary); margin-bottom: 10px;
+    }
+
+    .pov-pills {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+    }
+
+    .pov-pill {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--bg-surface); cursor: pointer; transition: 0.15s ease;
+      text-align: left; color: var(--text-primary);
+    }
+    .pov-pill:hover:not(:disabled) { border-color: rgba(10, 200, 185, 0.55); background: var(--bg-hover); }
+    .pov-pill.active {
+      background: linear-gradient(135deg, rgba(10,200,185,0.18), rgba(200,170,110,0.14));
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 1px rgba(10, 200, 185, 0.25);
+    }
+    .pov-pill.missing {
+      opacity: 0.55;
+      cursor: not-allowed;
+      border-style: dashed;
+    }
+
+    .pov-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+    .champ-icon-wrap {
+      position: relative; width: 44px; height: 44px; flex-shrink: 0;
+      border-radius: 10px; overflow: hidden;
+      border: 1px solid var(--border-gold);
+      background: var(--bg-elevated);
+    }
+    .champ-icon-wrap img {
+      width: 100%; height: 100%; object-fit: cover; display: block;
+    }
+    .pov-pill.missing .champ-icon-wrap { filter: grayscale(0.65); border-color: var(--border); }
+
+    .role-tag {
+      display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.06em;
+      padding: 1px 6px; border-radius: 4px; margin-bottom: 2px;
+      background: rgba(200, 170, 110, 0.16); color: var(--gold);
+    }
+    .pov-champ { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pov-sub { font-size: 11px; color: var(--text-secondary); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .sync-hint { font-size: 12px; color: var(--text-muted); margin-top: 8px; }
+
+    .scoreboard-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .scoreboard-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .scoreboard-table {
+      width: 100%; border-collapse: collapse; font-size: 13px;
+    }
+    .scoreboard-table th {
+      text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--text-muted); padding: 10px 14px; border-bottom: 1px solid var(--border);
+    }
+    .scoreboard-table td {
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    .scoreboard-table tr:last-child td { border-bottom: none; }
+    .sb-player { display: flex; align-items: center; gap: 10px; }
+    .sb-icon { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; border: 1px solid var(--border); }
+    .win-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+    .win-badge.win { background: rgba(34, 197, 94, 0.15); color: var(--success); }
+    .win-badge.loss { background: rgba(239, 68, 68, 0.15); color: var(--danger); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">&#127916;</div>
+      <div>
+        <div class="brand-title">POV VOD PLAYER</div>
+        <div class="brand-sub">Synced Multi-Player Scrim Review</div>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <a href="/web" class="pill-badge">&#127911; Audio Dashboard</a>
+      <span class="pill-badge">&#128100; __USERNAME__ <span style="color:var(--gold);font-weight:700;">(__USER_ROLE__)</span></span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="sidebar-controls">
+        <input id="searchInput" class="search-input" type="text" placeholder="Search Game ID, team tag, notes..." oninput="renderMatchList()" />
+        <label class="toggle-row">
+          <span>Only matches with POVs</span>
+          <input id="onlyPovToggle" type="checkbox" onchange="renderMatchList()" />
+        </label>
+      </div>
+      <div id="matchList" class="match-list">
+        <div style="padding:20px;color:var(--text-muted);font-size:13px;">Loading matches...</div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="stage-grid">
+        <div class="video-stage" id="videoStage">
+          <video id="povVideo" controls preload="metadata" style="display:none;"></video>
+          <div id="statsNerdsOverlay" class="stats-nerds-overlay">
+            <div class="stats-nerds-head">
+              <span>Stats for Nerds</span>
+              <button type="button" class="stats-nerds-close" onclick="toggleStatsForNerds(false)">&times;</button>
+            </div>
+            <div id="statsNerdsBody"></div>
+          </div>
+          <div id="emptyStage" class="empty-stage">
+            <h2>Select a Match &amp; Champion POV</h2>
+            <p>Switch champions mid-teamfight while keeping exact timestamp &amp; playback speed synced.</p>
+          </div>
+        </div>
+
+        <aside class="notes-panel" style="position:static;max-height:64vh;">
+          <div class="notes-header">
+            <span class="notes-title">&#128221; Coach Review Notes</span>
+            <span id="notesRoleBadge" class="role-tag" style="margin:0;">__USER_ROLE__</span>
+          </div>
+          <div class="notes-body">
+            <div id="notesEditorWrap" style="display:none;flex-direction:column;gap:8px;flex:1;">
+              <div class="notes-toolbar">
+                <button type="button" class="notes-btn" onclick="insertTimestamp()">&#9201; + [MM:SS]</button>
+                <button type="button" class="notes-save-btn" onclick="saveCoachNotes()">&#128190; Save Notes</button>
+              </div>
+              <textarea id="coachNotesInput" class="notes-textarea" placeholder="Click + [MM:SS] while watching to insert a timestamp, then write your review note..."></textarea>
+            </div>
+            <div id="notesReadonly" class="notes-readonly">Select a match to view coach notes.</div>
+          </div>
+          <div class="notes-footer">
+            <span id="notesStatus">Ready</span>
+            <span id="notesUpdatedBy"></span>
+          </div>
+        </aside>
+      </div>
+
+      <div class="control-bar">
+        <div class="match-headline">
+          <h1 id="headlineTitle">No match selected</h1>
+          <span id="headlineResult"></span>
+          <span id="headlineMeta" style="font-size:12px;color:var(--text-secondary);"></span>
+        </div>
+
+        <div class="speed-group">
+          <span style="font-size:12px;color:var(--text-muted);margin-right:4px;">Speed:</span>
+          <button class="speed-btn" data-rate="0.5" onclick="setSpeed(0.5)">0.5x</button>
+          <button class="speed-btn active" data-rate="1" onclick="setSpeed(1)">1x</button>
+          <button class="speed-btn" data-rate="1.5" onclick="setSpeed(1.5)">1.5x</button>
+          <button class="speed-btn" data-rate="2" onclick="setSpeed(2)">2x</button>
+        </div>
+      </div>
+
+      <section>
+        <div class="section-title">Champion POVs (Keys 1-5 to Switch &bull; Space to Play/Pause &bull; &larr;/&rarr; &plusmn;5s)</div>
+        <div id="povPills" class="pov-pills">
+          <div style="color:var(--text-muted);font-size:13px;">Select a match from the sidebar to see champion POV slots.</div>
+        </div>
+        <div class="sync-hint" id="syncStatus"></div>
+      </section>
+
+      <section id="scoreboardSection" style="display:none;">
+        <div class="scoreboard-card">
+          <div class="scoreboard-header">
+            <span class="section-title" style="margin:0;">End-of-Game Match Stats</span>
+            <span id="scoreboardMeta" style="font-size:12px;color:var(--text-secondary);"></span>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="scoreboard-table">
+              <thead>
+                <tr>
+                  <th>Role</th>
+                  <th>Player / Champion</th>
+                  <th>K / D / A</th>
+                  <th>CS</th>
+                  <th>Gold</th>
+                  <th>Damage</th>
+                  <th>Vision</th>
+                </tr>
+              </thead>
+              <tbody id="scoreboardBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="ytContextMenu" class="yt-ctx-menu">
+    <button type="button" class="yt-ctx-item" onclick="ctxToggleLoop()">
+      <span>&#128257; Loop</span>
+      <span id="ctxLoopCheck" class="yt-ctx-check"></span>
+    </button>
+    <button type="button" class="yt-ctx-item" onclick="ctxCopyTimestamp()">
+      <span>&#9201; Copy timestamp [MM:SS]</span>
+      <span></span>
+    </button>
+    <button type="button" class="yt-ctx-item" onclick="ctxToggleMute()">
+      <span id="ctxMuteLabel">&#128263; Mute</span>
+      <span></span>
+    </button>
+    <div class="yt-ctx-sep"></div>
+    <button type="button" class="yt-ctx-item" onclick="ctxTogglePip()">
+      <span>&#128444; Picture-in-Picture</span>
+      <span></span>
+    </button>
+    <button type="button" class="yt-ctx-item" onclick="ctxToggleFullscreen()">
+      <span>&#9974; Fullscreen</span>
+      <span></span>
+    </button>
+    <div class="yt-ctx-sep"></div>
+    <button type="button" class="yt-ctx-item" onclick="toggleStatsForNerds()">
+      <span>&#128202; Stats for nerds</span>
+      <span id="ctxStatsCheck" class="yt-ctx-check"></span>
+    </button>
+  </div>
+
+  <script>
+    let matches = [];
+    let selectedGameId = null;
+    let selectedChampion = null;
+    let currentRate = 1;
+    const USER_ROLE = '__USER_ROLE__';
+    const CAN_EDIT_NOTES = USER_ROLE === 'coach' || USER_ROLE === 'admin';
+
+    const videoEl = document.getElementById('povVideo');
+    const emptyEl = document.getElementById('emptyStage');
+
+    function formatBytes(bytes) {
+      if (!bytes) return '0 B';
+      const units = ['B', 'KB', 'MB', 'GB'];
+      let i = 0;
+      let val = bytes;
+      while (val >= 1024 && i < units.length - 1) { val /= 1024; i++; }
+      return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    async function loadMatches() {
+      try {
+        const res = await fetch('/pov/api/matches', { cache: 'no-store' });
+        if (!res.ok) throw new Error('Failed to load matches');
+        matches = await res.json();
+        renderMatchList();
+
+        const firstWithPov = matches.find(m => (m.pov_count || 0) > 0) || matches[0];
+        if (firstWithPov) selectMatch(firstWithPov.game_id);
+      } catch (err) {
+        document.getElementById('matchList').innerHTML =
+          `<div style="padding:16px;color:var(--danger);font-size:13px;">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderMatchList() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const onlyPov = document.getElementById('onlyPovToggle').checked;
+      const listEl = document.getElementById('matchList');
+
+      const filtered = matches.filter(m => {
+        if (onlyPov && !(m.pov_count > 0)) return false;
+        if (!q) return true;
+        return (
+          (m.game_id || '').toLowerCase().includes(q) ||
+          (m.team_tag || '').toLowerCase().includes(q) ||
+          (m.notes || '').toLowerCase().includes(q)
+        );
+      });
+
+      if (!filtered.length) {
+        listEl.innerHTML = `<div style="padding:20px;color:var(--text-muted);font-size:13px;">No matching games found.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(m => {
+        const count = m.pov_count || 0;
+        const active = m.game_id === selectedGameId ? 'active' : '';
+        const hasPov = count > 0 ? 'has-pov' : '';
+        const dateStr = (m.match_date || m.upload_timestamp || '').slice(0, 10);
+        const resultBadge = m.team_win === true
+          ? `<span class="win-badge win">WIN</span>`
+          : (m.team_win === false ? `<span class="win-badge loss">LOSS</span>` : '');
+        return `
+          <div class="match-card ${active} ${hasPov}" onclick="selectMatch('${escapeHtml(m.game_id)}')">
+            <div class="match-top">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="game-id">#${escapeHtml(m.game_id)}</span>
+                ${resultBadge}
+              </div>
+              <span class="pov-badge ${count === 0 ? 'empty' : ''}">${count} POV${count === 1 ? '' : 's'}</span>
+            </div>
+            <div class="match-meta">
+              ${m.team_tag ? `<span class="tag-chip">${escapeHtml(m.team_tag)}</span>` : ''}
+              ${dateStr ? `<span>${escapeHtml(dateStr)}</span>` : ''}
+              ${m.notes ? `<span>${escapeHtml(m.notes)}</span>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function selectMatch(gameId) {
+      selectedGameId = gameId;
+      selectedChampion = null;
+      renderMatchList();
+
+      const match = matches.find(m => m.game_id === gameId);
+      if (!match) return;
+
+      document.getElementById('headlineTitle').textContent = `Game #${match.game_id}`;
+      const resEl = document.getElementById('headlineResult');
+      if (match.team_win === true) {
+        resEl.innerHTML = `<span class="win-badge win">WIN</span>`;
+      } else if (match.team_win === false) {
+        resEl.innerHTML = `<span class="win-badge loss">LOSS</span>`;
+      } else {
+        resEl.innerHTML = '';
+      }
+      const metaParts = [];
+      if (match.team_tag) metaParts.push(match.team_tag);
+      if (match.game_mode) metaParts.push(match.game_mode);
+      if (match.match_date) metaParts.push(match.match_date.slice(0, 10));
+      if (match.notes) metaParts.push(match.notes);
+      document.getElementById('headlineMeta').textContent = metaParts.join(' • ');
+
+      renderPovPills(match);
+      renderScoreboard(match);
+      renderCoachNotes(match);
+
+      const slots = match.pov_slots || [];
+      const firstUploaded = slots.find(s => s.uploaded);
+      if (firstUploaded) {
+        switchChampion(firstUploaded.champion, false);
+      } else {
+        videoEl.pause();
+        videoEl.removeAttribute('src');
+        videoEl.style.display = 'none';
+        emptyEl.style.display = 'block';
+        emptyEl.innerHTML = `<h2>No POVs Uploaded for #${escapeHtml(match.game_id)}</h2><p>Champion slots from game data are shown below and will unlock as players upload.</p>`;
+      }
+    }
+
+    function renderPovPills(match) {
+      const container = document.getElementById('povPills');
+      const slots = match.pov_slots || [];
+      if (!slots.length) {
+        container.innerHTML = `<div style="color:var(--text-muted);font-size:13px;">No POV videos or match data uploaded for this match yet.</div>`;
+        return;
+      }
+
+      container.innerHTML = slots.map((s, idx) => {
+        const active = s.uploaded && s.champion === selectedChampion ? 'active' : '';
+        const missingCls = s.uploaded ? '' : 'missing';
+        const subText = s.uploaded
+          ? `${s.player_name ? escapeHtml(s.player_name) + ' &bull; ' : ''}${formatBytes(s.file_size)}`
+          : `${s.player_name ? escapeHtml(s.player_name) + ' &bull; ' : ''}Waiting for POV`;
+        const action = s.uploaded
+          ? `onclick="switchChampion('${escapeHtml(s.champion)}', true)"`
+          : 'disabled';
+        const badgeIcon = s.uploaded
+          ? (s.champion === selectedChampion ? '&#9654;' : '&#9675;')
+          : '&#9203;';
+
+        return `
+          <button class="pov-pill ${active} ${missingCls}" ${action} title="${escapeHtml(s.role)} — ${escapeHtml(s.champion)}">
+            <div class="pov-left">
+              <div class="champ-icon-wrap">
+                <img src="${escapeHtml(s.icon_url)}" alt="${escapeHtml(s.champion)}" loading="lazy" />
+              </div>
+              <div style="min-width:0;">
+                <span class="role-tag">${escapeHtml(s.role)}</span>
+                <div class="pov-champ">${idx + 1}. ${escapeHtml(s.champion)}</div>
+                <div class="pov-sub">${subText}</div>
+              </div>
+            </div>
+            <span style="font-size:15px;color:${s.uploaded ? 'var(--cyan)' : 'var(--text-muted)'};">${badgeIcon}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderScoreboard(match) {
+      const sec = document.getElementById('scoreboardSection');
+      const body = document.getElementById('scoreboardBody');
+      const meta = document.getElementById('scoreboardMeta');
+      const rows = match.scoreboard || [];
+
+      if (!rows.length) {
+        sec.style.display = 'none';
+        return;
+      }
+
+      sec.style.display = 'block';
+      const len = match.game_length ? `${Math.floor(match.game_length / 60)}m ${match.game_length % 60}s` : '';
+      meta.textContent = [match.queue_type || match.game_mode, len].filter(Boolean).join(' • ');
+
+      body.innerHTML = rows.map(r => `
+        <tr>
+          <td><span class="role-tag">${escapeHtml(r.role)}</span></td>
+          <td>
+            <div class="sb-player">
+              <img class="sb-icon" src="${escapeHtml(r.icon_url)}" alt="${escapeHtml(r.champion)}" loading="lazy" />
+              <div>
+                <div style="font-weight:600;">${escapeHtml(r.player_name)}</div>
+                <div style="font-size:11px;color:var(--text-secondary);">${escapeHtml(r.champion)} &bull; Lv ${r.level}</div>
+              </div>
+            </div>
+          </td>
+          <td><strong>${r.kills} / ${r.deaths} / ${r.assists}</strong></td>
+          <td>${r.cs}</td>
+          <td>${r.gold.toLocaleString()}</td>
+          <td>${r.damage.toLocaleString()}</td>
+          <td>${r.vision}</td>
+        </tr>
+      `).join('');
+    }
+
+    function buildStreamUrl(gameId, champion) {
+      return `/pov/stream/${encodeURIComponent(gameId)}/${encodeURIComponent(champion)}`;
+    }
+
+    function switchChampion(champion, preservePlayback) {
+      const match = matches.find(m => m.game_id === selectedGameId);
+      if (!match) return;
+
+      const savedTime = preservePlayback && videoEl.src ? videoEl.currentTime : 0;
+      const wasPlaying = preservePlayback && videoEl.src ? !videoEl.paused : false;
+
+      selectedChampion = champion;
+      renderPovPills(match);
+
+      emptyEl.style.display = 'none';
+      videoEl.style.display = 'block';
+
+      videoEl.src = buildStreamUrl(selectedGameId, champion);
+
+      const onMeta = () => {
+        videoEl.removeEventListener('loadedmetadata', onMeta);
+        videoEl.playbackRate = currentRate;
+        if (savedTime > 0 && Number.isFinite(videoEl.duration)) {
+          videoEl.currentTime = Math.min(savedTime, Math.max(0, videoEl.duration - 0.1));
+        }
+        if (wasPlaying) {
+          videoEl.play().catch(() => {});
+        }
+        document.getElementById('syncStatus').textContent = preservePlayback && savedTime > 0
+          ? `Synced to ${champion} at ${savedTime.toFixed(1)}s (${currentRate}x)`
+          : `Playing ${champion} POV`;
+      };
+
+      videoEl.addEventListener('loadedmetadata', onMeta);
+      videoEl.load();
+    }
+
+    function setSpeed(rate) {
+      currentRate = rate;
+      videoEl.playbackRate = rate;
+      document.querySelectorAll('.speed-btn').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.rate) === rate);
+      });
+    }
+
+    function formatClock(seconds) {
+      const s = Math.max(0, Math.floor(seconds || 0));
+      const mins = Math.floor(s / 60);
+      const secs = s % 60;
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function jumpToTimestamp(seconds) {
+      if (!videoEl.src) return;
+      videoEl.currentTime = seconds;
+      videoEl.play().catch(() => {});
+    }
+
+    function renderNotesHtmlWithJumps(text) {
+      const escaped = escapeHtml(text || '');
+      return escaped.replace(/\[(\d{1,3}):(\d{2})\]/g, (_, m, s) => {
+        const total = Number(m) * 60 + Number(s);
+        return `<button type="button" class="ts-jump" onclick="jumpToTimestamp(${total})">[${m}:${s}]</button>`;
+      });
+    }
+
+    function renderCoachNotes(match) {
+      const editorWrap = document.getElementById('notesEditorWrap');
+      const readonlyEl = document.getElementById('notesReadonly');
+      const inputEl = document.getElementById('coachNotesInput');
+      const statusEl = document.getElementById('notesStatus');
+      const updatedByEl = document.getElementById('notesUpdatedBy');
+
+      const notesText = match.coach_notes || '';
+      updatedByEl.textContent = match.coach_notes_updated_by
+        ? `By ${match.coach_notes_updated_by}`
+        : '';
+
+      if (CAN_EDIT_NOTES) {
+        editorWrap.style.display = 'flex';
+        readonlyEl.style.display = notesText ? 'block' : 'none';
+        readonlyEl.style.maxHeight = '140px';
+        readonlyEl.style.borderTop = '1px solid var(--border)';
+        readonlyEl.style.paddingTop = '8px';
+        inputEl.value = notesText;
+        readonlyEl.innerHTML = notesText ? renderNotesHtmlWithJumps(notesText) : '';
+        statusEl.textContent = 'Coach editor active';
+      } else {
+        editorWrap.style.display = 'none';
+        readonlyEl.style.display = 'block';
+        readonlyEl.innerHTML = notesText
+          ? renderNotesHtmlWithJumps(notesText)
+          : '<span style="color:var(--text-muted);">No coach notes for this match yet.</span>';
+        statusEl.textContent = 'Read-only (viewer)';
+      }
+    }
+
+    function insertTimestamp() {
+      const inputEl = document.getElementById('coachNotesInput');
+      const stamp = `[${formatClock(videoEl.currentTime)}] `;
+      const start = inputEl.selectionStart ?? inputEl.value.length;
+      const end = inputEl.selectionEnd ?? inputEl.value.length;
+      const before = inputEl.value.slice(0, start);
+      const prefix = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
+      const insertText = prefix + stamp;
+      inputEl.value = before + insertText + inputEl.value.slice(end);
+      const pos = before.length + insertText.length;
+      inputEl.focus();
+      inputEl.setSelectionRange(pos, pos);
+    }
+
+    async function saveCoachNotes() {
+      if (!selectedGameId || !CAN_EDIT_NOTES) return;
+      const inputEl = document.getElementById('coachNotesInput');
+      const statusEl = document.getElementById('notesStatus');
+      const updatedByEl = document.getElementById('notesUpdatedBy');
+      const readonlyEl = document.getElementById('notesReadonly');
+      const notes = inputEl.value;
+
+      statusEl.textContent = 'Saving...';
+      try {
+        const res = await fetch(`/pov/api/notes/${encodeURIComponent(selectedGameId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notes })
+        });
+        if (!res.ok) throw new Error('Save failed');
+        const data = await res.json();
+        const match = matches.find(m => m.game_id === selectedGameId);
+        if (match) {
+          match.coach_notes = data.notes;
+          match.coach_notes_updated_by = data.updated_by;
+        }
+        readonlyEl.style.display = notes ? 'block' : 'none';
+        readonlyEl.innerHTML = notes ? renderNotesHtmlWithJumps(notes) : '';
+        updatedByEl.textContent = data.updated_by ? `By ${data.updated_by}` : '';
+        statusEl.textContent = 'Saved!';
+      } catch (err) {
+        statusEl.textContent = err.message;
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') hideYtMenu();
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.code === 'Space' || e.key === 'k') {
+        e.preventDefault();
+        if (videoEl.paused) videoEl.play().catch(() => {});
+        else videoEl.pause();
+      } else if (e.key === 'ArrowLeft') {
+        videoEl.currentTime = Math.max(0, videoEl.currentTime - 5);
+      } else if (e.key === 'ArrowRight') {
+        videoEl.currentTime = videoEl.currentTime + 5;
+      } else if (e.key >= '1' && e.key <= '5') {
+        const match = matches.find(m => m.game_id === selectedGameId);
+        const idx = Number(e.key) - 1;
+        const slot = match && match.pov_slots ? match.pov_slots[idx] : null;
+        if (slot && slot.uploaded) {
+          switchChampion(slot.champion, true);
+        }
+      }
+    });
+
+    // YouTube-style right-click menu
+    const ytMenu = document.getElementById('ytContextMenu');
+    let statsTimer = null;
+
+    function hideYtMenu() {
+      ytMenu.style.display = 'none';
+    }
+
+    function handleVideoContextMenu(e) {
+      if (!videoEl.currentSrc && !videoEl.getAttribute('src')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById('ctxLoopCheck').textContent = videoEl.loop ? '✓' : '';
+      document.getElementById('ctxMuteLabel').textContent = videoEl.muted ? '🔊 Unmute' : '🔇 Mute';
+      document.getElementById('ctxStatsCheck').textContent =
+        document.getElementById('statsNerdsOverlay').style.display === 'block' ? '✓' : '';
+
+      ytMenu.style.display = 'block';
+      const menuW = ytMenu.offsetWidth || 230;
+      const menuH = ytMenu.offsetHeight || 220;
+      const left = Math.min(e.clientX, window.innerWidth - menuW - 8);
+      const top = Math.min(e.clientY, window.innerHeight - menuH - 8);
+      ytMenu.style.left = `${Math.max(8, left)}px`;
+      ytMenu.style.top = `${Math.max(8, top)}px`;
+    }
+
+    document.getElementById('videoStage').addEventListener('contextmenu', handleVideoContextMenu, true);
+    videoEl.addEventListener('contextmenu', handleVideoContextMenu, true);
+
+    document.addEventListener('mousedown', (e) => {
+      if (e.button === 0 && !ytMenu.contains(e.target)) hideYtMenu();
+    });
+
+    function ctxToggleLoop() {
+      videoEl.loop = !videoEl.loop;
+      hideYtMenu();
+    }
+
+    function ctxCopyTimestamp() {
+      const stamp = `[${formatClock(videoEl.currentTime)}]`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(stamp).catch(() => {});
+      }
+      document.getElementById('syncStatus').textContent = `Copied ${stamp} to clipboard`;
+      hideYtMenu();
+    }
+
+    function ctxToggleMute() {
+      videoEl.muted = !videoEl.muted;
+      hideYtMenu();
+    }
+
+    function ctxTogglePip() {
+      hideYtMenu();
+      if (document.pictureInPictureElement) {
+        document.exitPictureInPicture().catch(() => {});
+      } else if (videoEl.requestPictureInPicture) {
+        videoEl.requestPictureInPicture().catch(() => {});
+      }
+    }
+
+    function ctxToggleFullscreen() {
+      hideYtMenu();
+      const stage = document.getElementById('videoStage');
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else if (stage.requestFullscreen) {
+        stage.requestFullscreen().catch(() => {});
+      }
+    }
+
+    function updateStatsForNerds() {
+      const overlay = document.getElementById('statsNerdsOverlay');
+      if (overlay.style.display !== 'block') return;
+      const match = matches.find(m => m.game_id === selectedGameId);
+      const slot = match && match.pov_slots
+        ? match.pov_slots.find(s => s.champion === selectedChampion)
+        : null;
+      let bufPct = '0%';
+      if (videoEl.duration > 0 && videoEl.buffered.length > 0) {
+        const end = videoEl.buffered.end(videoEl.buffered.length - 1);
+        bufPct = `${Math.min(100, Math.round((end / videoEl.duration) * 100))}%`;
+      }
+      document.getElementById('statsNerdsBody').innerHTML = [
+        `<div><strong>Game / POV:</strong> #${escapeHtml(selectedGameId || '-')} / ${escapeHtml(selectedChampion || '-')}</div>`,
+        `<div><strong>Viewport / Res:</strong> ${videoEl.videoWidth || 0}x${videoEl.videoHeight || 0}</div>`,
+        `<div><strong>Time:</strong> ${formatClock(videoEl.currentTime)} / ${formatClock(videoEl.duration)} (${videoEl.playbackRate}x)</div>`,
+        `<div><strong>Buffered:</strong> ${bufPct} &bull; Loop: ${videoEl.loop ? 'On' : 'Off'}</div>`,
+        slot && slot.file_size ? `<div><strong>File Size:</strong> ${formatBytes(slot.file_size)}</div>` : '',
+        slot && slot.sha256 ? `<div><strong>SHA-256:</strong> ${escapeHtml(slot.sha256.slice(0, 16))}...</div>` : '',
+      ].join('');
+    }
+
+    function toggleStatsForNerds(forceState) {
+      hideYtMenu();
+      const overlay = document.getElementById('statsNerdsOverlay');
+      const show = typeof forceState === 'boolean' ? forceState : overlay.style.display !== 'block';
+      overlay.style.display = show ? 'block' : 'none';
+      if (statsTimer) {
+        clearInterval(statsTimer);
+        statsTimer = null;
+      }
+      if (show) {
+        updateStatsForNerds();
+        statsTimer = setInterval(updateStatsForNerds, 500);
+      }
+    }
+
+    loadMatches();
+  </script>
+</body>
+</html>

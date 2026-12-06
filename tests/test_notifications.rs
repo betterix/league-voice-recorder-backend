@@ -33,6 +33,7 @@ fn test_config_with_webhook(url: Option<String>, events: &str) -> Config {
         datacenter_block_enabled: true,
         web_enabled: true,
         web_allowed_ips: "127.0.0.1".to_string(),
+        web_allowed_countries: String::new(),
         web_username: "admin".to_string(),
         web_password: "test-web-password-12345".to_string(),
         discord_webhook_url: url,
@@ -82,6 +83,8 @@ async fn test_discord_webhook_upload_and_filtering() {
         notes: Some("Game 1 vs GenG".to_string()),
         match_date: Some("2026-12-04".to_string()),
         sha256: "abc123".to_string(),
+        pov_count: 0,
+        povs: None,
     };
 
     // Trigger upload (enabled), delete (disabled), and security (enabled)

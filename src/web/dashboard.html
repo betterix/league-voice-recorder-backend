@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>League Voice Recorder &bull; Scrim Dashboard</title>
+  <link rel="icon" type="image/svg+xml" href="/web/assets/icon.svg" />
+  <link rel="icon" type="image/png" href="/web/assets/icon.png" />
+  <link rel="shortcut icon" href="/web/assets/icon.ico" />
   <style>
     :root {
       --bg-dark: #0a0e17;
@@ -648,6 +651,31 @@
       margin-bottom: 14px;
     }
 
+    details.sec-section > summary.sec-header {
+      cursor: pointer;
+      list-style: none;
+      padding: 14px 16px;
+      background: rgba(17, 22, 34, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      user-select: none;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    details.sec-section > summary.sec-header::-webkit-details-marker { display: none; }
+    details.sec-section > summary.sec-header:hover {
+      background: rgba(25, 33, 52, 0.85);
+      border-color: rgba(200, 170, 110, 0.35);
+    }
+    details.sec-section .sec-chevron {
+      display: inline-block;
+      transition: transform 0.15s ease;
+      color: var(--accent-gold, #c8aa6e);
+      font-size: 13px;
+    }
+    details.sec-section[open] .sec-chevron {
+      transform: rotate(90deg);
+    }
+
     .sec-title {
       font-size: 16px;
       font-weight: 700;
@@ -748,6 +776,10 @@
       </div>
 
       <div class="header-badges">
+        <a href="/pov" class="badge" style="text-decoration:none;color:var(--accent-gold,#c8aa6e);border-color:rgba(200,170,110,0.35);">
+          <span>&#127916;</span>
+          <span>POV Player</span>
+        </a>
         <div class="badge badge-live">
           <div class="pulse"></div>
           <span>TLS 1.3 Active</span>
@@ -888,16 +920,17 @@
       </div>
 
       <!-- Section 1: Active Banned & Rate-Limited IPs -->
-      <div class="sec-section">
-        <div class="sec-header">
+      <details class="sec-section">
+        <summary class="sec-header">
           <div>
             <div class="sec-title">
+              <span class="sec-chevron">&#9654;</span>
               <span>&#128683; Active Banned &amp; Rate-Limited IPs</span>
               <span class="badge" id="banned-table-count" style="background: rgba(239, 68, 68, 0.15); color: var(--danger); border-color: rgba(239, 68, 68, 0.3);">0 Active</span>
             </div>
             <div class="sec-sub">Persistent SQLite database bans &amp; temporary rate limiter blocks. Unbanning removes database ban and resets all rate limit quotas.</div>
           </div>
-        </div>
+        </summary>
 
         <div class="table-container">
           <table>
@@ -923,28 +956,30 @@
             </tbody>
           </table>
         </div>
-      </div>
+      </details>
 
       <!-- Section 2: IP Activity & Traffic Stream -->
-      <div class="sec-section">
-        <div class="sec-header">
+      <details class="sec-section">
+        <summary class="sec-header">
           <div>
             <div class="sec-title">
+              <span class="sec-chevron">&#9654;</span>
               <span>&#128225; IP Activity &amp; Traffic Stream</span>
             </div>
             <div class="sec-sub">Real-time categorized events: downloads, scanner probes, and blocked attempts.</div>
           </div>
-          <div class="search-box" style="max-width: 340px;">
+          <div class="search-box" style="max-width: 340px;" onclick="event.stopPropagation()">
             <span class="search-icon">&#128269;</span>
             <input 
               type="text" 
               id="sec-search-input" 
               class="search-input" 
               placeholder="Search IP, path, status, or notes..."
+              onclick="event.stopPropagation()"
               oninput="handleSecSearch(this.value)"
             >
           </div>
-        </div>
+        </summary>
 
         <div class="table-container">
           <table>
@@ -967,6 +1002,50 @@
                     <div>Loading security activity...</div>
                   </div>
                 </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <!-- Web Users Management -->
+      <div class="security-card" style="margin-top: 20px;">
+        <div class="sec-header">
+          <div class="sec-title">
+            <span>&#128101;</span> Web Login Users (/web &amp; /pov)
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input id="new-web-user" class="search-input" style="width:160px;padding:7px 10px;" placeholder="Username" />
+            <div style="position:relative;display:inline-flex;align-items:center;">
+              <input id="new-web-pass" type="password" class="search-input" style="width:190px;padding:7px 34px 7px 10px;" placeholder="Password (8+ chars)" />
+              <button type="button" id="toggle-web-pass-btn" onclick="toggleNewWebPass()" title="Show / Hide Password" style="position:absolute;right:6px;background:transparent;border:none;color:var(--text-muted);cursor:pointer;display:grid;place-items:center;padding:3px;">
+                <svg id="eye-off-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                <svg id="eye-on-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <button type="button" class="btn btn-secondary" style="padding:7px 12px;font-size:12px;" onclick="generateStrongWebPass()" title="Auto-generate a strong random password">&#127922; Generate</button>
+            <select id="new-web-role" class="search-input" style="width:110px;padding:7px 10px;">
+              <option value="viewer">viewer</option>
+              <option value="coach">coach</option>
+              <option value="admin">admin</option>
+            </select>
+            <button class="btn btn-primary" onclick="createWebUser()">+ Add User</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Username</th>
+                <th>Password</th>
+                <th>Role</th>
+                <th>Created At</th>
+                <th style="text-align:right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="web-users-body">
+              <tr>
+                <td colspan="5" style="text-align:center;color:var(--text-muted);padding:18px;">Open Security tab to load users...</td>
               </tr>
             </tbody>
           </table>
@@ -1427,6 +1506,7 @@
     }
 
     async function loadSecurityData() {
+      loadWebUsers();
       try {
         const url = `/web/api/security/activity?category=${encodeURIComponent(currentSecCategory)}&search=${encodeURIComponent(currentSecSearch)}&limit=150`;
         const res = await fetch(url);
@@ -1567,8 +1647,8 @@
         }
 
         const actionBtn = isBanned
-          ? `<button class="btn btn-secondary btn-sm" onclick="unbanIP('${safeIp}')" style="color: var(--primary);" title="Unban IP and reset rate limit">&#128275; Unban</button>`
-          : `<button class="btn btn-danger btn-sm" onclick="banIP('${safeIp}')" title="Permanently ban this IP">&#128683; Ban</button>`;
+          ? `<button class="btn btn-secondary btn-sm" onclick="unbanIP('${safeIp}')" style="color: var(--primary); white-space: nowrap;" title="Unban IP and reset rate limit">&#128275; Unban</button>`
+          : `<button class="btn btn-danger btn-sm" onclick="banIP('${safeIp}')" style="white-space: nowrap;" title="Permanently ban this IP">&#128683; Ban</button>`;
 
         const safeIsp = escapeHtml(ev.isp || '');
         const ispBadge = safeIsp 
@@ -1577,21 +1657,21 @@
 
         return `
           <tr>
-            <td style="color: var(--text-dim); font-size: 13px;">${formatDate(ev.created_at)}</td>
-            <td>
+            <td style="color: var(--text-dim); font-size: 13px; white-space: nowrap;">${formatDate(ev.created_at)}</td>
+            <td style="white-space: nowrap;">
               <span class="ip-mono">${safeIp}</span>
               ${ispBadge}
             </td>
-            <td>${catBadge}</td>
-            <td>
+            <td style="white-space: nowrap;">${catBadge}</td>
+            <td style="max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(ev.method)} ${safePath}">
               <span class="badge-method">${escapeHtml(ev.method)}</span>
               <span style="font-family: ui-monospace, monospace; font-size: 13px; margin-left: 6px; color: #fff;">${safePath}</span>
             </td>
-            <td>${statusBadge}</td>
-            <td style="color: var(--text-muted); font-size: 13px; max-width: 280px; overflow: hidden; text-overflow: ellipsis;" title="${safeDetails}">
+            <td style="white-space: nowrap;">${statusBadge}</td>
+            <td style="color: var(--text-muted); font-size: 13px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${safeDetails}">
               ${safeDetails || '<span style="color: var(--text-dim);">--</span>'}
             </td>
-            <td style="text-align: right;">${actionBtn}</td>
+            <td style="text-align: right; white-space: nowrap;">${actionBtn}</td>
           </tr>
         `;
       }).join('');
@@ -1645,6 +1725,164 @@
       const ip = prompt('Enter IP address to permanently ban:');
       if (ip && ip.trim()) {
         banIP(ip.trim());
+      }
+    }
+
+    function createStrongPassString() {
+      const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+      const lower = 'abcdefghijkmnopqrstuvwxyz';
+      const digits = '23456789';
+      const symbols = '!@#$%^&*_-';
+      const all = upper + lower + digits + symbols;
+      const arr = new Uint32Array(16);
+      crypto.getRandomValues(arr);
+      const chars = [
+        upper[arr[0] % upper.length],
+        lower[arr[1] % lower.length],
+        digits[arr[2] % digits.length],
+        symbols[arr[3] % symbols.length],
+      ];
+      for (let i = 4; i < 16; i++) {
+        chars.push(all[arr[i] % all.length]);
+      }
+      const shuf = new Uint32Array(chars.length);
+      crypto.getRandomValues(shuf);
+      for (let i = chars.length - 1; i > 0; i--) {
+        const j = shuf[i] % (i + 1);
+        [chars[i], chars[j]] = [chars[j], chars[i]];
+      }
+      return chars.join('');
+    }
+
+    function generateStrongWebPass() {
+      const input = document.getElementById('new-web-pass');
+      input.value = createStrongPassString();
+      input.type = 'text';
+      document.getElementById('eye-on-icon').style.display = 'block';
+      document.getElementById('eye-off-icon').style.display = 'none';
+    }
+
+    async function resetWebUserPass(username) {
+      const suggested = createStrongPassString();
+      const newPass = prompt(`Set new password for '${username}' (min 8 chars):`, suggested);
+      if (newPass === null) return;
+      if (newPass.length < 8) {
+        alert('Password must be at least 8 characters.');
+        return;
+      }
+      try {
+        const res = await fetch(`/web/api/users/${encodeURIComponent(username)}/password`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: newPass })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || 'Reset failed');
+        }
+        await loadWebUsers();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    function toggleNewWebPass() {
+      const input = document.getElementById('new-web-pass');
+      const eyeOff = document.getElementById('eye-off-icon');
+      const eyeOn = document.getElementById('eye-on-icon');
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      eyeOn.style.display = show ? 'block' : 'none';
+      eyeOff.style.display = show ? 'none' : 'block';
+    }
+
+    async function loadWebUsers() {
+      const tbody = document.getElementById('web-users-body');
+      try {
+        const res = await fetch('/web/api/users', { cache: 'no-store' });
+        if (res.status === 403) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:16px;">Admin role required to manage web users.</td></tr>';
+          return;
+        }
+        if (!res.ok) throw new Error('Failed to load users');
+        const users = await res.json();
+        if (!users.length) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:16px;">No extra web users created yet.</td></tr>';
+          return;
+        }
+        window.__webUsersList = users;
+        tbody.innerHTML = users.map((u, idx) => `
+          <tr>
+            <td><strong>${escapeHtml(u.username)}</strong></td>
+            <td>
+              <div style="display:inline-flex;align-items:center;gap:8px;">
+                <span id="user-pass-text-${idx}" style="font-family:ui-monospace,monospace;font-size:13px;color:var(--text-secondary);">${u.password ? '••••••••' : '<span style="color:var(--text-dim);">hidden</span>'}</span>
+                ${u.password ? `<button type="button" onclick="toggleRowWebPass(${idx})" title="Show / Hide Password" style="background:transparent;border:none;color:var(--text-muted);cursor:pointer;display:grid;place-items:center;padding:2px;">
+                  <svg id="row-eye-off-${idx}" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                  <svg id="row-eye-on-${idx}" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>` : ''}
+              </div>
+            </td>
+            <td><span class="tag-pill">${escapeHtml(u.role)}</span></td>
+            <td>${escapeHtml((u.created_at || '').slice(0, 19).replace('T', ' '))}</td>
+            <td style="text-align:right;white-space:nowrap;">
+              <button class="btn btn-secondary btn-sm" style="padding:6px 10px;font-size:12px;border-radius:8px;display:inline-flex;align-items:center;gap:4px;margin-right:6px;" onclick="resetWebUserPass('${escapeHtml(u.username)}')" title="Set or regenerate password">&#128273; Reset</button>
+              <button class="btn btn-danger btn-sm" style="padding:6px 12px;font-size:12px;border-radius:8px;display:inline-flex;align-items:center;gap:5px;" onclick="deleteWebUser('${escapeHtml(u.username)}')">&#128465; Delete</button>
+            </td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--danger);padding:16px;">${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    function toggleRowWebPass(idx) {
+      const users = window.__webUsersList || [];
+      const u = users[idx];
+      if (!u || !u.password) return;
+      const textEl = document.getElementById(`user-pass-text-${idx}`);
+      const eyeOff = document.getElementById(`row-eye-off-${idx}`);
+      const eyeOn = document.getElementById(`row-eye-on-${idx}`);
+      const showing = eyeOn.style.display === 'block';
+      textEl.textContent = showing ? '••••••••' : u.password;
+      eyeOn.style.display = showing ? 'none' : 'block';
+      eyeOff.style.display = showing ? 'block' : 'none';
+    }
+
+    async function createWebUser() {
+      const username = document.getElementById('new-web-user').value.trim();
+      const password = document.getElementById('new-web-pass').value;
+      const role = document.getElementById('new-web-role').value;
+      if (!username || password.length < 8) {
+        alert('Enter a username and a password of at least 8 characters.');
+        return;
+      }
+      try {
+        const res = await fetch('/web/api/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password, role })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || 'Failed to create user');
+        }
+        document.getElementById('new-web-user').value = '';
+        document.getElementById('new-web-pass').value = '';
+        await loadWebUsers();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function deleteWebUser(username) {
+      if (!confirm(`Delete web user '${username}'?`)) return;
+      try {
+        const res = await fetch(`/web/api/users/${encodeURIComponent(username)}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Delete failed');
+        await loadWebUsers();
+      } catch (err) {
+        alert(err.message);
       }
     }
 

@@ -1,0 +1,25 @@
+# Changelog
+
+## [1.4.0] - 2026-12-06
+
+### Added
+- **Multi-Player POV MP4 Video Pipeline (`v0.7.1+` Client Contract)**:
+  - `POST /api/v1/recordings/{game_id}/pov`: Chunked streaming uploads up to 5 GB for `pull`, `upload`, and `admin` keys when the matching match MP3 exists (`404` otherwise, `409` on duplicate `(game_id, champion)`, optional `X-Checksum-SHA256` validation).
+  - `GET /api/v1/recordings/{game_id}/povs` and `pov_count` / `povs` metadata on `/api/v1/recordings` and `/api/v1/recordings/{game_id}`.
+  - `GET /api/v1/recordings/{game_id}/pov/{champion}/stream`: HTTP Range (`206 Partial Content`) MP4 streaming.
+  - `DELETE /api/v1/recordings/{game_id}/pov/{champion}` (`admin` only) and cascading cleanup when deleting a parent match recording.
+- **Background `+faststart` & Sequential AV1 Compression**:
+  - Immediate `ffmpeg -c copy -movflags +faststart` remuxing for instant browser seeking, followed by a 1-by-1 background queue running native 1080p `libsvtav1 -preset 8 -crf 38` + `libopus 64k` compression (skipping already-AV1 files and updating `file_size`/`sha256` in SQLite).
+- **End-of-Game Match Data (`recordings/game_data/{game_id}.json`)**:
+  - Optional `match_data` multipart field on `POST /api/v1/recordings/{game_id}`, saved atomically under `recordings/game_data/{game_id}.json` and cleaned up on recording delete.
+- **Synced `/pov` Web VOD Player**:
+  - Role-ordered champion slots (`TOP`, `JUNGLE`, `MID`, `ADC`, `SUPPORT`) with locally cached Data Dragon champion icons (`recordings/assets/champions/{champion}.png`, normalizing names like `Kai'Sa`, `Lee Sin`, `Nunu & Willump`, `Wukong`) shown even before POVs are uploaded.
+  - Synced `currentTime`, play/pause state, and playback speed (`0.5x` / `1x` / `1.5x` / `2x`) when switching champion POVs.
+  - YouTube-style right-click context menu (`Loop`, `Copy timestamp [MM:SS]`, `Mute`, `Picture-in-Picture`, `Fullscreen`, and live `Stats for nerds` overlay).
+  - **Coach Review Notes** editor next to the video (`PUT /pov/api/notes/{game_id}`) with `⏱ + [MM:SS]` timestamp insertion for `coach`/`admin` roles and clickable timestamp jumps for `viewer` accounts.
+  - `WIN`/`LOSS` badge next to the Game ID and scroll-down End-of-Game Match Stats scoreboard.
+- **Multi-User Web Accounts & Optional Country Geolocation**:
+  - `web_users` SQLite table with `viewer`, `coach`, and `admin` roles, `/web` Security tab management (`GET/POST /web/api/users`, `PATCH /web/api/users/{username}/password`, `DELETE /web/api/users/{username}`), strong 16-char password generator, per-row password eye reveal, and in-place password reset.
+  - Optional `WEB_ALLOWED_COUNTRIES` env restriction for `/pov` (open to any country when unset) while `/web` remains strictly IP-whitelisted via `WEB_ALLOWED_IPS`.
+  - Embedded `web/assets/icon.{svg,png,ico}` favicons on `/web` and `/pov` (keeping `/` cloaked).
+  - Collapsible dropdowns for **Active Banned & Rate-Limited IPs** and **IP Activity & Traffic Stream** in `/web`.

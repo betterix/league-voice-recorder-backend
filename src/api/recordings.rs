@@ -7,9 +7,12 @@ use tracing::info;
 
 use crate::AppState;
 use crate::audio::storage::{
-    build_range_download_response, delete_recording_file, stream_save_upload, validate_game_id,
+    build_range_download_response, delete_all_povs_for_game, delete_game_data_file,
+    delete_recording_file, save_game_data_json, stream_save_upload, validate_game_id,
 };
-use crate::db::models::{Recording, RecordingMetadataResponse, now_iso};
+use crate::db::models::{
+    PovVideo, PovVideoResponse, Recording, RecordingMetadataResponse, now_iso,
+};
 use crate::security::{Role, authenticate_key};
 
 #[derive(Debug, Deserialize)]
@@ -39,7 +42,7 @@ pub struct MessageResponse {
     pub game_id: Option<String>,
 }
 
-fn require_read(
+pub(crate) fn require_read(
     headers: &HeaderMap,
     state: &AppState,
 ) -> Result<Role, (StatusCode, Json<serde_json::Value>)> {
@@ -69,7 +72,7 @@ fn require_write(
     Ok(role)
 }
 
-fn require_admin(
+pub(crate) fn require_admin(
     headers: &HeaderMap,
     state: &AppState,
 ) -> Result<Role, (StatusCode, Json<serde_json::Value>)> {
@@ -167,7 +170,36 @@ pub async fn list_recordings(
         (rows, count_row.0)
     };
 
-    let responses: Vec<RecordingMetadataResponse> = items.into_iter().map(Into::into).collect();
+    let mut responses: Vec<RecordingMetadataResponse> = items.into_iter().map(Into::into).collect();
+
+    if !responses.is_empty() {
+        let mut qb: sqlx::QueryBuilder<sqlx::Sqlite> = sqlx::QueryBuilder::new(
+            "SELECT id, game_id, champion, filename, file_size, sha256, created_at FROM pov_videos WHERE game_id IN (",
+        );
+        let mut separated = qb.separated(", ");
+        for r in &responses {
+            separated.push_bind(&r.game_id);
+        }
+        separated.push_unseparated(") ORDER BY created_at ASC");
+
+        if let Ok(pov_rows) = qb.build_query_as::<PovVideo>().fetch_all(&state.db).await {
+            let mut by_game: std::collections::HashMap<String, Vec<PovVideoResponse>> =
+                std::collections::HashMap::new();
+            for p in pov_rows {
+                let gid = p.game_id.clone();
+                by_game
+                    .entry(gid)
+                    .or_default()
+                    .push(PovVideoResponse::from(p));
+            }
+            for resp in &mut responses {
+                if let Some(povs) = by_game.remove(&resp.game_id) {
+                    resp.pov_count = povs.len() as i64;
+                    resp.povs = Some(povs);
+                }
+            }
+        }
+    }
 
     Ok(Json(RecordingListResponse {
         items: responses,
@@ -209,7 +241,25 @@ pub async fn get_recording(
     })?;
 
     match row {
-        Some(r) => Ok(Json(r.into())),
+        Some(r) => {
+            let mut resp: RecordingMetadataResponse = r.into();
+            if let Ok(pov_rows) = sqlx::query_as::<_, PovVideo>(
+                "SELECT id, game_id, champion, filename, file_size, sha256, created_at
+                 FROM pov_videos WHERE game_id = ?1 ORDER BY created_at ASC",
+            )
+            .bind(&clean_id)
+            .fetch_all(&state.db)
+            .await
+            {
+                let povs: Vec<PovVideoResponse> =
+                    pov_rows.into_iter().map(PovVideoResponse::from).collect();
+                resp.pov_count = povs.len() as i64;
+                if !povs.is_empty() {
+                    resp.povs = Some(povs);
+                }
+            }
+            Ok(Json(resp))
+        }
         None => Err((
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({
@@ -303,6 +353,7 @@ pub async fn upload_recording(
     let mut team_tag: Option<String> = None;
     let mut notes: Option<String> = None;
     let mut match_date: Option<String> = None;
+    let mut match_data_bytes: Option<Vec<u8>> = None;
     let mut upload_processed = None;
 
     let expected_sha256 = headers
@@ -362,6 +413,14 @@ pub async fn upload_recording(
                     }
                 }
             }
+            "match_data" => {
+                if let Ok(bytes) = field.bytes().await {
+                    // Cap raw end-of-game JSON at 10 MB
+                    if !bytes.is_empty() && bytes.len() <= 10 * 1024 * 1024 {
+                        match_data_bytes = Some(bytes.to_vec());
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -410,6 +469,16 @@ pub async fn upload_recording(
         ));
     }
 
+    if let Some(ref json_bytes) = match_data_bytes
+        && let Err(e) = save_game_data_json(&clean_id, json_bytes, &state.config.storage_dir).await
+    {
+        tracing::warn!(
+            "Ignored invalid match_data JSON for game_id={}: {}",
+            clean_id,
+            e
+        );
+    }
+
     let metadata = RecordingMetadataResponse {
         game_id: clean_id,
         filename,
@@ -422,6 +491,8 @@ pub async fn upload_recording(
         notes,
         match_date,
         sha256: processed.sha256,
+        pov_count: 0,
+        povs: None,
     };
 
     info!(
@@ -594,6 +665,8 @@ pub async fn delete_recording(
     }
 
     delete_recording_file(&clean_id, &state.config.storage_dir).await;
+    delete_all_povs_for_game(&clean_id, &state.config.storage_dir).await;
+    delete_game_data_file(&clean_id, &state.config.storage_dir).await;
     let _ = sqlx::query("DELETE FROM recordings WHERE game_id = ?1")
         .bind(&clean_id)
         .execute(&state.db)

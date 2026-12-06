@@ -14,7 +14,7 @@ Returns runtime health status, version, storage capacity, and total recording co
 ```json
 {
   "status": "ok",
-  "version": "1.3.7",
+  "version": "1.4.0",
   "authenticated_role": "pull",
   "storage_total_bytes": 104857600000,
   "storage_used_bytes": 12582912000,
@@ -131,7 +131,7 @@ Streams the recording audio file with full HTTP Range request support.
 ---
 
 ### `DELETE /api/v1/recordings/{game_id}`
-Deletes recording audio from storage and purges metadata from the database.
+Deletes recording audio, associated POV videos (`povs/{game_id}/`), and end-of-game JSON (`game_data/{game_id}.json`) from storage and purges metadata from the database.
 
 - **Required Roles**: `ADMIN` ONLY. (`UPLOAD` and `PULL` callers receive `403 Forbidden`).
 - **Response `200 OK`**:
@@ -141,3 +141,38 @@ Deletes recording audio from storage and purges metadata from the database.
   "game_id": "8018190134"
 }
 ```
+
+---
+
+## 3. Multi-Player POV Video Endpoints (`/pov`)
+
+### `POST /api/v1/recordings/{game_id}/pov`
+Uploads a player POV `.mp4` video (up to 5 GB, streamed in 64 KB chunks) for an existing match recording.
+
+- **Required Roles**: `PULL`, `UPLOAD`, or `ADMIN` — **only if** the matching MP3 (`{game_id}`) already exists (`404 Not Found` otherwise).
+- **Multipart Fields**:
+  - `file`: `.mp4` video stream.
+  - `champion`: Champion name (sanitized to alphanumeric/`_`/`-`, `400 Bad Request` if empty).
+  - `game_id`: Optional form field matching URL `{game_id}`.
+- **Optional Header**: `X-Checksum-SHA256` (`400 Bad Request` on mismatch).
+- **Background Processing**: Immediately runs `ffmpeg -c copy -movflags +faststart`, then queues 1-by-1 background `libsvtav1` (`-preset 8 -crf 38`) + `libopus` (`64k`) compression for non-AV1 uploads and updates `file_size` / `sha256` in SQLite.
+- **Response `201 Created`** (`409 Conflict` if `(game_id, champion)` already exists):
+```json
+{
+  "success": true,
+  "game_id": "8018190134",
+  "champion": "Ambessa",
+  "filename": "8018190134_Ambessa.mp4",
+  "file_size": 35029132,
+  "sha256": "..."
+}
+```
+
+### `GET /api/v1/recordings/{game_id}/povs`
+Lists all uploaded POV videos for `{game_id}`. (`PULL`, `UPLOAD`, or `ADMIN`).
+
+### `GET /api/v1/recordings/{game_id}/pov/{champion}/stream`
+Streams the POV `.mp4` with HTTP Range support (`206 Partial Content`, `Accept-Ranges: bytes`, `Content-Type: video/mp4`). Accepts `X-API-Key` header or `?api_key=` query parameter.
+
+### `DELETE /api/v1/recordings/{game_id}/pov/{champion}`
+Deletes a specific POV `.mp4` from disk and database. (`ADMIN` only, `403 Forbidden` otherwise).

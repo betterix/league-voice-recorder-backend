@@ -86,10 +86,44 @@ pub async fn run_migrations(pool: &DbPool) -> Result<(), sqlx::Error> {
             country TEXT,
             created_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS pov_videos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            game_id TEXT NOT NULL,
+            champion TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            file_size INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(game_id, champion),
+            FOREIGN KEY (game_id) REFERENCES recordings (game_id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS ix_pov_videos_game_id ON pov_videos (game_id);
+
+        CREATE TABLE IF NOT EXISTS web_users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            password_plain TEXT,
+            role TEXT NOT NULL DEFAULT 'viewer',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS pov_notes (
+            game_id TEXT PRIMARY KEY NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            updated_by TEXT,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (game_id) REFERENCES recordings (game_id) ON DELETE CASCADE
+        );
         "#,
     )
     .execute(pool)
     .await?;
+
+    let _ = sqlx::query("ALTER TABLE web_users ADD COLUMN password_plain TEXT")
+        .execute(pool)
+        .await;
 
     Ok(())
 }

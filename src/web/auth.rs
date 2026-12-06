@@ -1,8 +1,101 @@
 use axum::http::HeaderMap;
+use sha2::{Digest, Sha256};
 use std::net::IpAddr;
 use subtle::ConstantTimeEq;
 
 use crate::config::Config;
+
+pub fn is_explicitly_whitelisted_ip(client_ip: &str, allowed_ips_str: &str) -> bool {
+    if client_ip == "127.0.0.1"
+        || client_ip == "::1"
+        || client_ip == "localhost"
+        || client_ip == "testclient"
+    {
+        return true;
+    }
+
+    if let Ok(addr) = client_ip.parse::<IpAddr>() {
+        match addr {
+            IpAddr::V4(v4) => {
+                let octets = v4.octets();
+                if v4.is_loopback() || (octets[0] == 172 && (octets[1] >= 16 && octets[1] <= 31)) {
+                    return true;
+                }
+            }
+            IpAddr::V6(v6) => {
+                if v6.is_loopback() {
+                    return true;
+                }
+            }
+        }
+    }
+
+    for entry in allowed_ips_str
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "0.0.0.0" && *s != "*")
+    {
+        if let (Ok(client_addr), Ok(entry_addr)) =
+            (client_ip.parse::<IpAddr>(), entry.parse::<IpAddr>())
+        {
+            if client_addr == entry_addr {
+                return true;
+            }
+        } else if entry == client_ip {
+            return true;
+        }
+    }
+
+    false
+}
+
+pub fn is_country_allowed(country_info: &str, allowed_countries_str: &str) -> bool {
+    let info_lower = country_info.trim().to_ascii_lowercase();
+    if info_lower.is_empty() {
+        return false;
+    }
+
+    for entry in allowed_countries_str
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let target = entry.to_ascii_lowercase();
+        if info_lower == target
+            || info_lower.contains(&format!("({target})"))
+            || info_lower.starts_with(&format!("{target} "))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn hash_web_password(password: &str) -> String {
+    let salt = uuid::Uuid::new_v4().simple().to_string();
+    let mut hasher = Sha256::new();
+    hasher.update(salt.as_bytes());
+    hasher.update(b":");
+    hasher.update(password.as_bytes());
+    let digest = hex::encode(hasher.finalize());
+    format!("{salt}${digest}")
+}
+
+pub fn verify_web_password(password: &str, stored_hash: &str) -> bool {
+    let Some((salt, expected_hex)) = stored_hash.split_once('$') else {
+        return false;
+    };
+    let mut hasher = Sha256::new();
+    hasher.update(salt.as_bytes());
+    hasher.update(b":");
+    hasher.update(password.as_bytes());
+    let computed_hex = hex::encode(hasher.finalize());
+    computed_hex
+        .as_bytes()
+        .ct_eq(expected_hex.as_bytes())
+        .unwrap_u8()
+        == 1
+}
 
 pub fn is_web_ip_allowed(client_ip: &str, allowed_ips_str: &str) -> bool {
     if client_ip == "127.0.0.1"

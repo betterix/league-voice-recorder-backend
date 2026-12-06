@@ -7,13 +7,74 @@ use tracing::warn;
 
 use crate::api::recordings::{UpdateRecordingMetadataRequest, apply_metadata_update};
 use crate::audio::storage::{
-    build_range_download_response, delete_recording_file, stream_save_upload, validate_game_id,
+    build_range_download_response, delete_all_povs_for_game, delete_game_data_file,
+    delete_recording_file, stream_save_upload, validate_game_id,
 };
-use crate::db::models::{IPActivity, Recording, RecordingMetadataResponse, now_iso};
-use crate::web::auth::{extract_basic_auth, is_web_ip_allowed, verify_basic_auth};
+use crate::bot_shield::is_local_or_private;
+use crate::db::models::{
+    IPActivity, Recording, RecordingMetadataResponse, WebUser, WebUserResponse, now_iso,
+};
+use crate::web::auth::{
+    extract_basic_auth, hash_web_password, is_country_allowed, is_explicitly_whitelisted_ip,
+    is_web_ip_allowed, verify_basic_auth, verify_web_password,
+};
 use crate::{AppState, ClientIp};
 
 const DASHBOARD_HTML: &str = include_str!("dashboard.html");
+const ICON_SVG: &[u8] = include_bytes!("../../web/assets/icon.svg");
+const ICON_PNG: &[u8] = include_bytes!("../../web/assets/icon.png");
+const ICON_ICO: &[u8] = include_bytes!("../../web/assets/icon.ico");
+
+pub async fn web_icon_svg(
+    State(state): State<AppState>,
+    Extension(ClientIp(client_ip)): Extension<ClientIp>,
+    headers: HeaderMap,
+) -> Result<Response, Response> {
+    check_web_auth(&client_ip, &headers, &state).await?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        ICON_SVG,
+    )
+        .into_response())
+}
+
+pub async fn web_icon_png(
+    State(state): State<AppState>,
+    Extension(ClientIp(client_ip)): Extension<ClientIp>,
+    headers: HeaderMap,
+) -> Result<Response, Response> {
+    check_web_auth(&client_ip, &headers, &state).await?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        ICON_PNG,
+    )
+        .into_response())
+}
+
+pub async fn web_icon_ico(
+    State(state): State<AppState>,
+    Extension(ClientIp(client_ip)): Extension<ClientIp>,
+    headers: HeaderMap,
+) -> Result<Response, Response> {
+    check_web_auth(&client_ip, &headers, &state).await?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/x-icon"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        ICON_ICO,
+    )
+        .into_response())
+}
 
 #[derive(Debug, Deserialize)]
 pub struct ActivityQuery {
@@ -32,16 +93,17 @@ pub struct BanIPPayload {
     pub reason: Option<String>,
 }
 
-async fn check_web_auth(
+pub async fn check_web_auth_with_role(
     client_ip: &str,
     headers: &HeaderMap,
     state: &AppState,
-) -> Result<String, Response> {
+) -> Result<(String, String), Response> {
     if !state.config.web_enabled {
         return Err((StatusCode::NOT_FOUND, "Not Found").into_response());
     }
 
-    // 1. IP Whitelist - cloak with 404 for unauthorized IPs
+    // 2. Country geolocation restriction (only if WEB_ALLOWED_COUNTRIES is set AND not using strict IP whitelist)
+    // Note: /web enforces strict WEB_ALLOWED_IPS; /pov uses check_pov_auth for country-only geo access.
     if !is_web_ip_allowed(client_ip, &state.config.web_allowed_ips) {
         warn!(
             "{client_ip} - Unauthorized IP attempted to access cloaked web dashboard (cloaked 404)"
@@ -49,7 +111,7 @@ async fn check_web_auth(
         return Err((StatusCode::NOT_FOUND, "Not Found").into_response());
     }
 
-    // 2. Check if IP is blocked
+    // 3. Check if IP is blocked
     let (is_blocked, remaining) = state.rate_limiter.is_ip_blocked(client_ip);
     if is_blocked {
         return Err((
@@ -62,33 +124,44 @@ async fn check_web_auth(
             .into_response());
     }
 
-    // 3. HTTP Basic Auth
+    // 4. HTTP Basic Auth (primary .env admin OR web_users table)
     match extract_basic_auth(headers) {
         Some((user, pass)) => {
             if verify_basic_auth(&user, &pass, &state.config) {
-                Ok(user)
-            } else {
-                warn!("{client_ip} - Web dashboard Basic Auth failed for user '{user}'");
-                state
-                    .rate_limiter
-                    .record_auth_failure(
-                        Some(&state.db),
-                        client_ip,
-                        state.config.auth_failure_limit_per_minute,
-                        60.0,
-                        state.config.auth_block_duration_minutes,
-                    )
-                    .await;
-                Err((
-                    StatusCode::UNAUTHORIZED,
-                    [(
-                        header::WWW_AUTHENTICATE,
-                        "Basic realm=\"League Voice Recorder Dashboard\"",
-                    )],
-                    Json(serde_json::json!({ "detail": "Invalid username or password" })),
-                )
-                    .into_response())
+                return Ok((user, "admin".to_string()));
             }
+
+            if let Ok(Some(db_user)) = sqlx::query_as::<_, WebUser>(
+                "SELECT id, username, password_hash, password_plain, role, created_at FROM web_users WHERE username = ?1",
+            )
+            .bind(&user)
+            .fetch_optional(&state.db)
+            .await
+                && verify_web_password(&pass, &db_user.password_hash)
+            {
+                return Ok((db_user.username, db_user.role));
+            }
+
+            warn!("{client_ip} - Web dashboard Basic Auth failed for user '{user}'");
+            state
+                .rate_limiter
+                .record_auth_failure(
+                    Some(&state.db),
+                    client_ip,
+                    state.config.auth_failure_limit_per_minute,
+                    60.0,
+                    state.config.auth_block_duration_minutes,
+                )
+                .await;
+            Err((
+                StatusCode::UNAUTHORIZED,
+                [(
+                    header::WWW_AUTHENTICATE,
+                    "Basic realm=\"League Voice Recorder Dashboard\"",
+                )],
+                Json(serde_json::json!({ "detail": "Invalid username or password" })),
+            )
+                .into_response())
         }
         None => Err((
             StatusCode::UNAUTHORIZED,
@@ -102,7 +175,125 @@ async fn check_web_auth(
     }
 }
 
-fn escape_html(input: &str) -> String {
+pub async fn check_pov_auth(
+    client_ip: &str,
+    headers: &HeaderMap,
+    state: &AppState,
+) -> Result<(String, String), Response> {
+    if !state.config.web_enabled {
+        return Err((StatusCode::NOT_FOUND, "Not Found").into_response());
+    }
+
+    // /pov access rule: if WEB_ALLOWED_COUNTRIES is set, restrict to those countries (plus local/explicitly whitelisted IPs);
+    // if WEB_ALLOWED_COUNTRIES is empty, allow access from any country (protected by Basic Auth).
+    let explicit_ok = is_local_or_private(client_ip)
+        || is_explicitly_whitelisted_ip(client_ip, &state.config.web_allowed_ips);
+
+    if !explicit_ok && !state.config.web_allowed_countries.trim().is_empty() {
+        let country = state
+            .ip_intel
+            .lookup_country(Some(&state.db), client_ip)
+            .await
+            .unwrap_or_default();
+        if !is_country_allowed(&country, &state.config.web_allowed_countries) {
+            warn!(
+                "{client_ip} - Geo-blocked /pov access (country='{country}', allowed='{}') (cloaked 404)",
+                state.config.web_allowed_countries
+            );
+            return Err((StatusCode::NOT_FOUND, "Not Found").into_response());
+        }
+    }
+
+    // Check if IP is blocked
+    let (is_blocked, remaining) = state.rate_limiter.is_ip_blocked(client_ip);
+    if is_blocked {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, remaining.to_string())],
+            Json(serde_json::json!({
+                "detail": format!("Too many failed attempts. Try again in {remaining} seconds.")
+            })),
+        )
+            .into_response());
+    }
+
+    // HTTP Basic Auth against primary .env admin OR web_users created in /web
+    match extract_basic_auth(headers) {
+        Some((user, pass)) => {
+            if verify_basic_auth(&user, &pass, &state.config) {
+                return Ok((user, "admin".to_string()));
+            }
+
+            if let Ok(Some(db_user)) = sqlx::query_as::<_, WebUser>(
+                "SELECT id, username, password_hash, password_plain, role, created_at FROM web_users WHERE username = ?1",
+            )
+            .bind(&user)
+            .fetch_optional(&state.db)
+            .await
+                && verify_web_password(&pass, &db_user.password_hash)
+            {
+                return Ok((db_user.username, db_user.role));
+            }
+
+            warn!("{client_ip} - /pov Basic Auth failed for user '{user}'");
+            state
+                .rate_limiter
+                .record_auth_failure(
+                    Some(&state.db),
+                    client_ip,
+                    state.config.auth_failure_limit_per_minute,
+                    60.0,
+                    state.config.auth_block_duration_minutes,
+                )
+                .await;
+            Err((
+                StatusCode::UNAUTHORIZED,
+                [(
+                    header::WWW_AUTHENTICATE,
+                    "Basic realm=\"League Voice Recorder POV Player\"",
+                )],
+                Json(serde_json::json!({ "detail": "Invalid username or password" })),
+            )
+                .into_response())
+        }
+        None => Err((
+            StatusCode::UNAUTHORIZED,
+            [(
+                header::WWW_AUTHENTICATE,
+                "Basic realm=\"League Voice Recorder POV Player\"",
+            )],
+            Json(serde_json::json!({ "detail": "Authentication required" })),
+        )
+            .into_response()),
+    }
+}
+
+pub async fn check_web_auth(
+    client_ip: &str,
+    headers: &HeaderMap,
+    state: &AppState,
+) -> Result<String, Response> {
+    let (user, _role) = check_web_auth_with_role(client_ip, headers, state).await?;
+    Ok(user)
+}
+
+pub async fn check_web_admin_auth(
+    client_ip: &str,
+    headers: &HeaderMap,
+    state: &AppState,
+) -> Result<String, Response> {
+    let (user, role) = check_web_auth_with_role(client_ip, headers, state).await?;
+    if role != "admin" {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "detail": "Administrator privileges required" })),
+        )
+            .into_response());
+    }
+    Ok(user)
+}
+
+pub fn escape_html(input: &str) -> String {
     input
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -546,6 +737,8 @@ pub async fn web_upload_recording(
         notes,
         match_date: None,
         sha256: processed.sha256,
+        pov_count: 0,
+        povs: None,
     };
 
     state.discord.notify_upload(&metadata, "Web Dashboard");
@@ -573,12 +766,14 @@ pub async fn web_delete_recording(
     headers: HeaderMap,
     AxumPath(game_id): AxumPath<String>,
 ) -> Result<Json<serde_json::Value>, Response> {
-    check_web_auth(&client_ip, &headers, &state).await?;
+    check_web_admin_auth(&client_ip, &headers, &state).await?;
 
     let clean_id = validate_game_id(&game_id)
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()).into_response())?;
 
     delete_recording_file(&clean_id, &state.config.storage_dir).await;
+    delete_all_povs_for_game(&clean_id, &state.config.storage_dir).await;
+    delete_game_data_file(&clean_id, &state.config.storage_dir).await;
     let _ = sqlx::query("DELETE FROM recordings WHERE game_id = ?1")
         .bind(&clean_id)
         .execute(&state.db)
@@ -589,5 +784,196 @@ pub async fn web_delete_recording(
     Ok(Json(serde_json::json!({
         "message": format!("Recording '{clean_id}' successfully deleted"),
         "game_id": clean_id,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateWebUserPayload {
+    pub username: String,
+    pub password: String,
+    pub role: Option<String>,
+}
+
+pub async fn web_list_users(
+    State(state): State<AppState>,
+    Extension(ClientIp(client_ip)): Extension<ClientIp>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<WebUserResponse>>, Response> {
+    check_web_admin_auth(&client_ip, &headers, &state).await?;
+
+    let rows = sqlx::query_as::<_, WebUser>(
+        "SELECT id, username, password_hash, password_plain, role, created_at FROM web_users ORDER BY created_at DESC",
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Database error").into_response())?;
+
+    Ok(Json(rows.into_iter().map(WebUserResponse::from).collect()))
+}
+
+pub async fn web_create_user(
+    State(state): State<AppState>,
+    Extension(ClientIp(client_ip)): Extension<ClientIp>,
+    headers: HeaderMap,
+    Json(payload): Json<CreateWebUserPayload>,
+) -> Result<(StatusCode, Json<WebUserResponse>), Response> {
+    check_web_admin_auth(&client_ip, &headers, &state).await?;
+
+    let username = payload.username.trim().to_string();
+    if username.is_empty()
+        || username.len() > 32
+        || !username
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "detail": "Username must be 1-32 alphanumeric, underscore, or hyphen characters"
+            })),
+        )
+            .into_response());
+    }
+
+    if username == state.config.web_username {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "detail": "Cannot override primary admin username" })),
+        )
+            .into_response());
+    }
+
+    if payload.password.len() < 8 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "detail": "Password must be at least 8 characters" })),
+        )
+            .into_response());
+    }
+
+    let role = match payload
+        .role
+        .as_deref()
+        .unwrap_or("viewer")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "admin" => "admin".to_string(),
+        "coach" => "coach".to_string(),
+        _ => "viewer".to_string(),
+    };
+
+    let password_hash = hash_web_password(&payload.password);
+    let now = now_iso();
+
+    sqlx::query(
+        "INSERT INTO web_users (username, password_hash, password_plain, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+    )
+    .bind(&username)
+    .bind(&password_hash)
+    .bind(&payload.password)
+    .bind(&role)
+    .bind(&now)
+    .execute(&state.db)
+    .await
+    .map_err(|e| {
+        if e.to_string().contains("UNIQUE") {
+            (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({ "detail": "Username already exists" })),
+            )
+                .into_response()
+        } else {
+            (StatusCode::INTERNAL_SERVER_ERROR, "Database error").into_response()
+        }
+    })?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(WebUserResponse {
+            username,
+            password: Some(payload.password),
+            role,
+            created_at: now,
+        }),
+    ))
+}
+
+pub async fn web_delete_user(
+    State(state): State<AppState>,
+    Extension(ClientIp(client_ip)): Extension<ClientIp>,
+    headers: HeaderMap,
+    AxumPath(username): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, Response> {
+    check_web_admin_auth(&client_ip, &headers, &state).await?;
+
+    let clean_user = username.trim().to_string();
+    let res = sqlx::query("DELETE FROM web_users WHERE username = ?1")
+        .bind(&clean_user)
+        .execute(&state.db)
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Database error").into_response())?;
+
+    if res.rows_affected() == 0 {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "detail": "User not found" })),
+        )
+            .into_response());
+    }
+
+    Ok(Json(serde_json::json!({
+        "deleted": true,
+        "username": clean_user
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ResetWebUserPasswordPayload {
+    pub password: String,
+}
+
+pub async fn web_reset_user_password(
+    State(state): State<AppState>,
+    Extension(ClientIp(client_ip)): Extension<ClientIp>,
+    headers: HeaderMap,
+    AxumPath(username): AxumPath<String>,
+    Json(payload): Json<ResetWebUserPasswordPayload>,
+) -> Result<Json<serde_json::Value>, Response> {
+    check_web_admin_auth(&client_ip, &headers, &state).await?;
+
+    let clean_user = username.trim().to_string();
+    if payload.password.len() < 8 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "detail": "Password must be at least 8 characters" })),
+        )
+            .into_response());
+    }
+
+    let password_hash = hash_web_password(&payload.password);
+    let res = sqlx::query(
+        "UPDATE web_users SET password_hash = ?1, password_plain = ?2 WHERE username = ?3",
+    )
+    .bind(&password_hash)
+    .bind(&payload.password)
+    .bind(&clean_user)
+    .execute(&state.db)
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Database error").into_response())?;
+
+    if res.rows_affected() == 0 {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "detail": "User not found" })),
+        )
+            .into_response());
+    }
+
+    Ok(Json(serde_json::json!({
+        "updated": true,
+        "username": clean_user,
+        "password": payload.password
     })))
 }

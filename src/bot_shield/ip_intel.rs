@@ -142,7 +142,7 @@ impl IPIntelService {
 
         // Query ip-api.com asynchronously
         let url = format!(
-            "http://ip-api.com/json/{ip}?fields=status,message,country,isp,org,as,hosting,proxy"
+            "http://ip-api.com/json/{ip}?fields=status,message,country,countryCode,isp,org,as,hosting,proxy"
         );
         if let Ok(resp) = self.client.get(&url).send().await
             && let Ok(json) = resp.json::<serde_json::Value>().await
@@ -163,11 +163,21 @@ impl IPIntelService {
                 .and_then(|s| s.as_str())
                 .unwrap_or("")
                 .to_string();
-            let country = json
+            let country_name = json
                 .get("country")
                 .and_then(|s| s.as_str())
                 .unwrap_or("")
-                .to_string();
+                .trim();
+            let country_code = json
+                .get("countryCode")
+                .and_then(|s| s.as_str())
+                .unwrap_or("")
+                .trim();
+            let country = if !country_name.is_empty() && !country_code.is_empty() {
+                format!("{country_name} ({country_code})")
+            } else {
+                country_name.to_string()
+            };
 
             let is_hosting = json
                 .get("hosting")
@@ -234,5 +244,31 @@ impl IPIntelService {
 
     pub fn get_ip_info(&self, ip: &str) -> Option<CachedIntel> {
         self.cache.get(ip).map(|r| r.value().clone())
+    }
+
+    pub fn insert_cached_country(&self, ip: &str, country: &str) {
+        self.cache.insert(
+            ip.to_string(),
+            CachedIntel {
+                is_datacenter: false,
+                isp: String::new(),
+                org: String::new(),
+                as_info: String::new(),
+                country: country.to_string(),
+            },
+        );
+    }
+
+    pub async fn lookup_country(&self, pool: Option<&DbPool>, ip: &str) -> Option<String> {
+        if let Some(entry) = self.cache.get(ip)
+            && !entry.country.trim().is_empty()
+        {
+            return Some(entry.country.clone());
+        }
+        let _ = self.is_datacenter_ip(pool, ip).await;
+        self.cache
+            .get(ip)
+            .map(|r| r.country.clone())
+            .filter(|c| !c.trim().is_empty())
     }
 }

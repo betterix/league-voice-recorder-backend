@@ -61,6 +61,7 @@ impl TestApp {
             datacenter_block_enabled: true,
             web_enabled: true,
             web_allowed_ips: "127.0.0.1,::1,testclient,203.0.113.10".to_string(),
+            web_allowed_countries: String::new(),
             web_username: TEST_WEB_USER.to_string(),
             web_password: TEST_WEB_PASS.to_string(),
             discord_webhook_url: None,

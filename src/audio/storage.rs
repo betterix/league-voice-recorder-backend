@@ -243,22 +243,19 @@ pub fn parse_range_header(range_header: &str, file_size: u64) -> Option<(u64, u6
     }
 }
 
-pub async fn build_range_download_response(
-    game_id: &str,
+pub async fn serve_range_file(
+    target_path: &Path,
+    filename: &str,
+    content_type: &str,
     range_header: Option<&str>,
-    storage_dir: &Path,
     inline: bool,
 ) -> Result<Response, StorageError> {
-    let clean_id = validate_game_id(game_id)?;
-    let target_path = get_recording_path(&clean_id, storage_dir)?;
-
     if !target_path.exists() {
-        return Err(StorageError::NotFound(clean_id));
+        return Err(StorageError::NotFound(filename.to_string()));
     }
 
-    let metadata = tokio::fs::metadata(&target_path).await?;
+    let metadata = tokio::fs::metadata(target_path).await?;
     let file_size = metadata.len();
-    let filename = format!("{clean_id}.mp3");
     let disposition_type = if inline { "inline" } else { "attachment" };
     let content_disposition = format!("{disposition_type}; filename=\"{filename}\"");
 
@@ -272,9 +269,9 @@ pub async fn build_range_download_response(
         header::CACHE_CONTROL,
         "private, no-cache, no-transform".parse().unwrap(),
     );
-    headers.insert(header::CONTENT_TYPE, "audio/mpeg".parse().unwrap());
+    headers.insert(header::CONTENT_TYPE, content_type.parse().unwrap());
 
-    let mut file = File::open(&target_path).await?;
+    let mut file = File::open(target_path).await?;
 
     if let Some(range_str) = range_header {
         match parse_range_header(range_str, file_size) {
@@ -322,8 +319,401 @@ pub async fn build_range_download_response(
     Ok(response)
 }
 
+pub async fn build_range_download_response(
+    game_id: &str,
+    range_header: Option<&str>,
+    storage_dir: &Path,
+    inline: bool,
+) -> Result<Response, StorageError> {
+    let clean_id = validate_game_id(game_id)?;
+    let target_path = get_recording_path(&clean_id, storage_dir)?;
+    let filename = format!("{clean_id}.mp3");
+    serve_range_file(&target_path, &filename, "audio/mpeg", range_header, inline).await
+}
+
+pub fn validate_champion_name(champion: &str) -> Result<String, StorageError> {
+    let clean = champion.trim();
+    if clean.is_empty() {
+        return Err(StorageError::AudioValidation(
+            "Champion name cannot be empty".to_string(),
+        ));
+    }
+    if clean.contains("..") || clean.contains('/') || clean.contains('\\') {
+        return Err(StorageError::DirectoryTraversal);
+    }
+    if !GAME_ID_REGEX.is_match(clean) {
+        return Err(StorageError::AudioValidation(
+            "Invalid champion format: Allowed characters are alphanumeric, underscores, and hyphens (1-64 chars)"
+                .to_string(),
+        ));
+    }
+    Ok(clean.to_string())
+}
+
+pub fn get_pov_dir(game_id: &str, storage_dir: &Path) -> Result<PathBuf, StorageError> {
+    let clean_id = validate_game_id(game_id)?;
+    let base = storage_dir
+        .canonicalize()
+        .unwrap_or_else(|_| storage_dir.to_path_buf());
+    Ok(base.join("povs").join(clean_id))
+}
+
+pub fn get_pov_path(
+    game_id: &str,
+    champion: &str,
+    storage_dir: &Path,
+) -> Result<PathBuf, StorageError> {
+    let clean_id = validate_game_id(game_id)?;
+    let clean_champ = validate_champion_name(champion)?;
+    let dir = get_pov_dir(&clean_id, storage_dir)?;
+    Ok(dir.join(format!("{clean_id}_{clean_champ}.mp4")))
+}
+
+pub async fn stream_save_pov_temp<S, B, E>(
+    mut stream: S,
+    game_id: &str,
+    expected_sha256: Option<&str>,
+    storage_dir: &Path,
+    max_pov_bytes: u64,
+    max_pov_mb: usize,
+) -> Result<(PathBuf, u64, String), StorageError>
+where
+    S: futures_util::Stream<Item = Result<B, E>> + Unpin,
+    B: bytes::Buf,
+    E: std::error::Error + Send + Sync + 'static,
+{
+    let pov_dir = get_pov_dir(game_id, storage_dir)?;
+    tokio::fs::create_dir_all(&pov_dir).await?;
+
+    let temp_name = format!(".tmp_pov_{}_{}.mp4", game_id, Uuid::new_v4().simple());
+    let temp_path = pov_dir.join(temp_name);
+
+    let mut temp_file = File::create(&temp_path).await?;
+    let mut hasher = Sha256::new();
+    let mut total_bytes: u64 = 0;
+
+    let write_result: Result<(), StorageError> = async {
+        while let Some(chunk_res) = stream.next().await {
+            let chunk = chunk_res.map_err(|e| StorageError::AudioValidation(e.to_string()))?;
+            let slice = chunk.chunk();
+            if !slice.is_empty() {
+                total_bytes += slice.len() as u64;
+                if total_bytes > max_pov_bytes {
+                    return Err(StorageError::PayloadTooLarge(max_pov_mb));
+                }
+                hasher.update(slice);
+                temp_file.write_all(slice).await?;
+            }
+        }
+        temp_file.flush().await?;
+        Ok(())
+    }
+    .await;
+
+    if let Err(e) = write_result {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        return Err(e);
+    }
+
+    if total_bytes == 0 {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        return Err(StorageError::EmptyFile);
+    }
+
+    let actual_sha256 = hex::encode(hasher.finalize());
+
+    if let Some(expected) = expected_sha256 {
+        let clean_expected = expected.trim().to_lowercase();
+        if clean_expected
+            .as_bytes()
+            .ct_eq(actual_sha256.as_bytes())
+            .unwrap_u8()
+            != 1
+        {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(StorageError::ChecksumMismatch(actual_sha256));
+        }
+    }
+
+    Ok((temp_path, total_bytes, actual_sha256))
+}
+
+pub fn spawn_faststart_optimization(mp4_path: PathBuf) {
+    tokio::spawn(async move {
+        apply_faststart(&mp4_path).await;
+    });
+}
+
+async fn apply_faststart(mp4_path: &Path) {
+    let faststart_tmp = mp4_path.with_extension("faststart.tmp.mp4");
+    let output = tokio::process::Command::new("ffmpeg")
+        .arg("-y")
+        .arg("-i")
+        .arg(mp4_path)
+        .arg("-c")
+        .arg("copy")
+        .arg("-movflags")
+        .arg("+faststart")
+        .arg(&faststart_tmp)
+        .output()
+        .await;
+
+    match output {
+        Ok(out) if out.status.success() && faststart_tmp.exists() => {
+            if let Err(e) = tokio::fs::rename(&faststart_tmp, mp4_path).await {
+                tracing::warn!("Failed to atomically replace MP4 after faststart: {e}");
+                let _ = tokio::fs::remove_file(&faststart_tmp).await;
+            } else {
+                tracing::info!("Applied ffmpeg +faststart to {}", mp4_path.display());
+            }
+        }
+        _ => {
+            let _ = tokio::fs::remove_file(&faststart_tmp).await;
+        }
+    }
+}
+
+async fn probe_video_codec(mp4_path: &Path) -> Option<String> {
+    let out = tokio::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_name",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(mp4_path)
+        .output()
+        .await
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let codec = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .to_ascii_lowercase();
+    if codec.is_empty() { None } else { Some(codec) }
+}
+
+async fn compute_file_sha256_streaming(path: &Path) -> std::io::Result<(u64, String)> {
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; CHUNK_SIZE];
+    let mut total: u64 = 0;
+    loop {
+        let n = file.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+    Ok((total, hex::encode(hasher.finalize())))
+}
+
+struct PovOptimizeJob {
+    mp4_path: PathBuf,
+    game_id: String,
+    champion: String,
+    db: crate::db::DbPool,
+}
+
+static POV_OPTIMIZE_TX: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<PovOptimizeJob>> =
+    std::sync::OnceLock::new();
+
+fn pov_optimize_sender() -> &'static tokio::sync::mpsc::UnboundedSender<PovOptimizeJob> {
+    POV_OPTIMIZE_TX.get_or_init(|| {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<PovOptimizeJob>();
+        tokio::spawn(async move {
+            while let Some(job) = rx.recv().await {
+                run_pov_optimize_job(job).await;
+            }
+        });
+        tx
+    })
+}
+
+/// Queue 1-at-a-time background faststart + SVT-AV1 compression for uploaded POV MP4s.
+pub fn enqueue_pov_optimization(
+    mp4_path: PathBuf,
+    game_id: String,
+    champion: String,
+    db: crate::db::DbPool,
+) {
+    let _ = pov_optimize_sender().send(PovOptimizeJob {
+        mp4_path,
+        game_id,
+        champion,
+        db,
+    });
+}
+
+async fn run_pov_optimize_job(job: PovOptimizeJob) {
+    if !job.mp4_path.exists() {
+        return;
+    }
+
+    // 1. Immediate +faststart remux so seeking works right away
+    apply_faststart(&job.mp4_path).await;
+
+    // 2. Skip AV1 transcode if already AV1 or ffprobe/ffmpeg not present
+    let Some(codec) = probe_video_codec(&job.mp4_path).await else {
+        return;
+    };
+    if codec == "av1" {
+        tracing::info!(
+            "POV {}/{} is already AV1; skipping re-encode",
+            job.game_id,
+            job.champion
+        );
+        return;
+    }
+
+    let orig_size = match tokio::fs::metadata(&job.mp4_path).await {
+        Ok(m) => m.len(),
+        Err(_) => return,
+    };
+
+    let av1_tmp = job.mp4_path.with_extension("av1.tmp.mp4");
+    tracing::info!(
+        "Starting background SVT-AV1 compression for {}/{} (codec={}, size={} bytes)",
+        job.game_id,
+        job.champion,
+        codec,
+        orig_size
+    );
+
+    let out = tokio::process::Command::new("ffmpeg")
+        .arg("-y")
+        .arg("-i")
+        .arg(&job.mp4_path)
+        .args([
+            "-c:v",
+            "libsvtav1",
+            "-preset",
+            "8",
+            "-crf",
+            "38",
+            "-g",
+            "240",
+            "-threads",
+            "3",
+            "-c:a",
+            "libopus",
+            "-b:a",
+            "64k",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(&av1_tmp)
+        .output()
+        .await;
+
+    match out {
+        Ok(res) if res.status.success() && av1_tmp.exists() => {
+            let new_size = tokio::fs::metadata(&av1_tmp)
+                .await
+                .map(|m| m.len())
+                .unwrap_or(u64::MAX);
+            if new_size > 0 && new_size < orig_size && job.mp4_path.exists() {
+                if let Err(e) = tokio::fs::rename(&av1_tmp, &job.mp4_path).await {
+                    tracing::warn!("Failed to replace MP4 with AV1 version: {e}");
+                    let _ = tokio::fs::remove_file(&av1_tmp).await;
+                    return;
+                }
+                if let Ok((final_size, final_sha)) =
+                    compute_file_sha256_streaming(&job.mp4_path).await
+                {
+                    let _ = sqlx::query(
+                        "UPDATE pov_videos SET file_size = ?1, sha256 = ?2 WHERE game_id = ?3 AND champion = ?4",
+                    )
+                    .bind(final_size as i64)
+                    .bind(&final_sha)
+                    .bind(&job.game_id)
+                    .bind(&job.champion)
+                    .execute(&job.db)
+                    .await;
+
+                    let saved_pct = ((orig_size - final_size) as f64 / orig_size as f64) * 100.0;
+                    tracing::info!(
+                        "Compressed POV {}/{} to AV1: {} -> {} bytes ({:.1}% smaller)",
+                        job.game_id,
+                        job.champion,
+                        orig_size,
+                        final_size,
+                        saved_pct
+                    );
+                }
+            } else {
+                let _ = tokio::fs::remove_file(&av1_tmp).await;
+            }
+        }
+        _ => {
+            let _ = tokio::fs::remove_file(&av1_tmp).await;
+        }
+    }
+}
+
+pub async fn delete_pov_file(game_id: &str, champion: &str, storage_dir: &Path) -> bool {
+    if let Ok(path) = get_pov_path(game_id, champion, storage_dir)
+        && path.exists()
+    {
+        return tokio::fs::remove_file(path).await.is_ok();
+    }
+    false
+}
+
+pub async fn delete_all_povs_for_game(game_id: &str, storage_dir: &Path) {
+    if let Ok(dir) = get_pov_dir(game_id, storage_dir)
+        && dir.exists()
+    {
+        let _ = tokio::fs::remove_dir_all(dir).await;
+    }
+}
+
 pub async fn delete_recording_file(game_id: &str, storage_dir: &Path) -> bool {
     if let Ok(path) = get_recording_path(game_id, storage_dir)
+        && path.exists()
+    {
+        return tokio::fs::remove_file(path).await.is_ok();
+    }
+    false
+}
+
+pub fn get_game_data_path(game_id: &str, storage_dir: &Path) -> Result<PathBuf, StorageError> {
+    let clean_id = validate_game_id(game_id)?;
+    let dir = storage_dir.join("game_data");
+    Ok(dir.join(format!("{clean_id}.json")))
+}
+
+pub async fn save_game_data_json(
+    game_id: &str,
+    json_bytes: &[u8],
+    storage_dir: &Path,
+) -> Result<PathBuf, StorageError> {
+    if json_bytes.is_empty() {
+        return Err(StorageError::EmptyFile);
+    }
+    // Validate JSON syntax before persisting
+    serde_json::from_slice::<serde_json::Value>(json_bytes)
+        .map_err(|e| StorageError::AudioValidation(format!("Invalid match_data JSON: {e}")))?;
+
+    let target_path = get_game_data_path(game_id, storage_dir)?;
+    if let Some(parent) = target_path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+
+    let tmp_path = target_path.with_extension("json.tmp");
+    tokio::fs::write(&tmp_path, json_bytes).await?;
+    tokio::fs::rename(&tmp_path, &target_path).await?;
+    Ok(target_path)
+}
+
+pub async fn delete_game_data_file(game_id: &str, storage_dir: &Path) -> bool {
+    if let Ok(path) = get_game_data_path(game_id, storage_dir)
         && path.exists()
     {
         return tokio::fs::remove_file(path).await.is_ok();
