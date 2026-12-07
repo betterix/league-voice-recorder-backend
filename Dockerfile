@@ -26,7 +26,7 @@ RUN cargo build --release && \
 # =============================================================================
 FROM alpine:3.24
 
-ARG APP_VERSION=1.4.0
+ARG APP_VERSION=1.4.1
 
 LABEL org.opencontainers.image.title="League Voice Recorder Backend" \
     org.opencontainers.image.description="High-performance centralized direct-port scrim audio backend for League Voice Recorder" \

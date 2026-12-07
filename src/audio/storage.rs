@@ -473,7 +473,7 @@ async fn apply_faststart(mp4_path: &Path) {
     }
 }
 
-async fn probe_video_codec(mp4_path: &Path) -> Option<String> {
+async fn probe_video_info(mp4_path: &Path) -> Option<(String, Option<u64>)> {
     let out = tokio::process::Command::new("ffprobe")
         .args([
             "-v",
@@ -481,7 +481,7 @@ async fn probe_video_codec(mp4_path: &Path) -> Option<String> {
             "-select_streams",
             "v:0",
             "-show_entries",
-            "stream=codec_name",
+            "stream=codec_name,bit_rate",
             "-of",
             "default=noprint_wrappers=1:nokey=1",
         ])
@@ -492,10 +492,14 @@ async fn probe_video_codec(mp4_path: &Path) -> Option<String> {
     if !out.status.success() {
         return None;
     }
-    let codec = String::from_utf8_lossy(&out.stdout)
-        .trim()
-        .to_ascii_lowercase();
-    if codec.is_empty() { None } else { Some(codec) }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.lines().map(str::trim);
+    let codec = lines.next()?.to_ascii_lowercase();
+    if codec.is_empty() {
+        return None;
+    }
+    let bit_rate = lines.next().and_then(|s| s.parse::<u64>().ok());
+    Some((codec, bit_rate))
 }
 
 async fn compute_file_sha256_streaming(path: &Path) -> std::io::Result<(u64, String)> {
@@ -559,15 +563,27 @@ async fn run_pov_optimize_job(job: PovOptimizeJob) {
     // 1. Immediate +faststart remux so seeking works right away
     apply_faststart(&job.mp4_path).await;
 
-    // 2. Skip AV1 transcode if already AV1 or ffprobe/ffmpeg not present
-    let Some(codec) = probe_video_codec(&job.mp4_path).await else {
+    // 2. Skip AV1 transcode if already AV1/HEVC, <= 2 Mbps, or ffprobe/ffmpeg not present
+    let Some((codec, bit_rate)) = probe_video_info(&job.mp4_path).await else {
         return;
     };
-    if codec == "av1" {
+    if codec == "av1" || codec == "hevc" {
         tracing::info!(
-            "POV {}/{} is already AV1; skipping re-encode",
+            "POV {}/{} is already {}; skipping re-encode",
             job.game_id,
-            job.champion
+            job.champion,
+            codec
+        );
+        return;
+    }
+    if let Some(bps) = bit_rate
+        && bps <= 2_000_000
+    {
+        tracing::info!(
+            "POV {}/{} bitrate ({} bps) is already <= 2 Mbps; skipping re-encode",
+            job.game_id,
+            job.champion,
+            bps
         );
         return;
     }
@@ -579,7 +595,7 @@ async fn run_pov_optimize_job(job: PovOptimizeJob) {
 
     let av1_tmp = job.mp4_path.with_extension("av1.tmp.mp4");
     tracing::info!(
-        "Starting background SVT-AV1 compression for {}/{} (codec={}, size={} bytes)",
+        "Starting fast background SVT-AV1 (-preset 10) compression for {}/{} (codec={}, size={} bytes)",
         job.game_id,
         job.champion,
         codec,
@@ -594,13 +610,13 @@ async fn run_pov_optimize_job(job: PovOptimizeJob) {
             "-c:v",
             "libsvtav1",
             "-preset",
-            "8",
+            "10",
             "-crf",
             "38",
             "-g",
             "240",
             "-threads",
-            "3",
+            "2",
             "-c:a",
             "libopus",
             "-b:a",

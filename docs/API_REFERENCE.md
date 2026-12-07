@@ -14,7 +14,7 @@ Returns runtime health status, version, storage capacity, and total recording co
 ```json
 {
   "status": "ok",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "authenticated_role": "pull",
   "storage_total_bytes": 104857600000,
   "storage_used_bytes": 12582912000,
@@ -155,7 +155,7 @@ Uploads a player POV `.mp4` video (up to 5 GB, streamed in 64 KB chunks) for an 
   - `champion`: Champion name (sanitized to alphanumeric/`_`/`-`, `400 Bad Request` if empty).
   - `game_id`: Optional form field matching URL `{game_id}`.
 - **Optional Header**: `X-Checksum-SHA256` (`400 Bad Request` on mismatch).
-- **Background Processing**: Immediately runs `ffmpeg -c copy -movflags +faststart`, then queues 1-by-1 background `libsvtav1` (`-preset 8 -crf 38`) + `libopus` (`64k`) compression for non-AV1 uploads and updates `file_size` / `sha256` in SQLite.
+- **Background Processing**: Immediately runs `ffmpeg -c copy -movflags +faststart`, then queues 1-by-1 background `libsvtav1` (`-preset 10 -crf 38 -threads 2`) + `libopus` (`64k`) compression for large (`> 2 Mbps`) non-HEVC/AV1 uploads and updates `file_size` / `sha256` in SQLite.
 - **Response `201 Created`** (`409 Conflict` if `(game_id, champion)` already exists):
 ```json
 {
