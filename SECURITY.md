@@ -15,7 +15,7 @@ The **League Voice Recorder Backend** team takes the security and integrity of s
 | Version Stream | Release Architecture | Supported | Status |
 | :--- | :--- | :---: | :--- |
 | **`1.4.x`** | **Rust (Axum 0.8 + Tokio)** | ✅ **Yes** | **Active & Recommended** (Hardened TLS 1.3, constant-time auth, multi-user `/web`, bot shield) |
-| `1.3.x` | Rust (Axum 0.8 + Tokio) | ⚠️ **Security Only** | Superseded by `1.4.x` |
+| `1.3.x` | Rust (Axum 0.8 + Tokio) | ❌ **No** | **End-of-Life** (Superseded by `1.4.x`) |
 | `1.2.x` | Python (FastAPI / Uvicorn) | ❌ **No** | **End-of-Life** (Incompatible, inefficient, non-hardened) |
 | `< 1.2.0` | Legacy Scripts / Prototypes | ❌ **No** | **End-of-Life** (Unsupported) |
 
