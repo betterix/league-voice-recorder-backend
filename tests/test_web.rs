@@ -229,27 +229,16 @@ async fn test_web_multi_user_management_and_rbac() {
         serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(created_json["password"], "coach-secure-pass-123");
 
-    // 2. Viewer can access /pov (and /pov HTML does not expose IP or X-API-Key box)
+    // 2. Viewer can access /web
     let viewer_auth = basic_auth_header("coach1", "coach-secure-pass-123");
     let req = Request::builder()
-        .uri("/pov")
+        .uri("/web")
         .header("X-Real-IP", "203.0.113.10")
         .header("Authorization", &viewer_auth)
         .body(Body::empty())
         .unwrap();
     let resp = app.request(req).await;
     assert_eq!(resp.status(), StatusCode::OK);
-    let html = String::from_utf8(
-        resp.into_body()
-            .collect()
-            .await
-            .unwrap()
-            .to_bytes()
-            .to_vec(),
-    )
-    .unwrap();
-    assert!(!html.contains("203.0.113.10"));
-    assert!(!html.contains("apiKeyInput"));
 
     // 3. Viewer cannot delete recordings or create/list users (403 Forbidden)
     let req = Request::builder()
@@ -282,7 +271,7 @@ async fn test_web_multi_user_management_and_rbac() {
 
     let reset_viewer_auth = basic_auth_header("coach1", "new-reset-pass-456");
     let req = Request::builder()
-        .uri("/pov")
+        .uri("/web")
         .header("X-Real-IP", "203.0.113.10")
         .header("Authorization", &reset_viewer_auth)
         .body(Body::empty())
@@ -300,170 +289,10 @@ async fn test_web_multi_user_management_and_rbac() {
     assert_eq!(app.request(req).await.status(), StatusCode::OK);
 
     let req = Request::builder()
-        .uri("/pov")
+        .uri("/web")
         .header("X-Real-IP", "203.0.113.10")
         .header("Authorization", &viewer_auth)
         .body(Body::empty())
         .unwrap();
     assert_eq!(app.request(req).await.status(), StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-async fn test_web_country_geolocation_restriction() {
-    let mut cfg = (*TestApp::new().await.state.config).clone();
-    // /web stays strictly IP-whitelisted, while /pov uses geolocation (HU only)
-    cfg.web_allowed_ips = "203.0.113.10".to_string();
-    cfg.web_allowed_countries = "HU".to_string();
-
-    let db = league_voice_recorder_backend::db::init_db(&cfg.db_dir.join("geo.db"))
-        .await
-        .unwrap();
-    let ip_intel = league_voice_recorder_backend::bot_shield::IPIntelService::new();
-    ip_intel.insert_cached_country("198.51.100.50", "Hungary (HU)");
-    ip_intel.insert_cached_country("198.51.100.51", "Germany (DE)");
-
-    let state = league_voice_recorder_backend::AppState {
-        config: std::sync::Arc::new(cfg),
-        db,
-        rate_limiter: league_voice_recorder_backend::security::InMemoryRateLimiter::new(),
-        ip_intel,
-        discord: league_voice_recorder_backend::notifications::DiscordNotifier::from_config(
-            &TestApp::new().await.state.config,
-        ),
-    };
-    let router = league_voice_recorder_backend::create_app(state);
-    let auth = basic_auth_header(TEST_WEB_USER, TEST_WEB_PASS);
-
-    // Hungary IP on /pov -> 200 OK (even though not in WEB_ALLOWED_IPS)
-    let req = Request::builder()
-        .uri("/pov")
-        .header("X-Real-IP", "198.51.100.50")
-        .header("Authorization", &auth)
-        .body(Body::empty())
-        .unwrap();
-    let resp = tower::ServiceExt::oneshot(router.clone(), req)
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-
-    // Hungary IP on /web -> still cloaked 404 because /web enforces WEB_ALLOWED_IPS
-    let req = Request::builder()
-        .uri("/web")
-        .header("X-Real-IP", "198.51.100.50")
-        .header("Authorization", &auth)
-        .body(Body::empty())
-        .unwrap();
-    let resp = tower::ServiceExt::oneshot(router.clone(), req)
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-
-    // Non-matching country IP on /pov -> cloaked 404 Not Found
-    let req = Request::builder()
-        .uri("/pov")
-        .header("X-Real-IP", "198.51.100.51")
-        .header("Authorization", &auth)
-        .body(Body::empty())
-        .unwrap();
-    let resp = tower::ServiceExt::oneshot(router, req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-
-    // When WEB_ALLOWED_COUNTRIES is empty/unset, /pov allows any country (while /web remains IP-whitelisted)
-    let mut open_cfg = (*TestApp::new().await.state.config).clone();
-    open_cfg.web_allowed_ips = "203.0.113.10".to_string();
-    open_cfg.web_allowed_countries = String::new();
-    let open_db = league_voice_recorder_backend::db::init_db(&open_cfg.db_dir.join("open_geo.db"))
-        .await
-        .unwrap();
-    let open_state = league_voice_recorder_backend::AppState {
-        config: std::sync::Arc::new(open_cfg),
-        db: open_db,
-        rate_limiter: league_voice_recorder_backend::security::InMemoryRateLimiter::new(),
-        ip_intel: league_voice_recorder_backend::bot_shield::IPIntelService::new(),
-        discord: league_voice_recorder_backend::notifications::DiscordNotifier::from_config(
-            &TestApp::new().await.state.config,
-        ),
-    };
-    let open_router = league_voice_recorder_backend::create_app(open_state);
-    let req = Request::builder()
-        .uri("/pov")
-        .header("X-Real-IP", "198.51.100.51")
-        .header("Authorization", &auth)
-        .body(Body::empty())
-        .unwrap();
-    let resp = tower::ServiceExt::oneshot(open_router, req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-#[tokio::test]
-async fn test_coach_role_notes_editor_rbac() {
-    let app = TestApp::new().await;
-    let admin_auth = basic_auth_header(TEST_WEB_USER, TEST_WEB_PASS);
-
-    // Upload a match MP3 so game_id exists
-    let mp3 = generate_valid_mp3_bytes(20);
-    let (body, ct) = build_multipart(&[("file", Some("match.mp3"), &mp3)]);
-    let req = Request::builder()
-        .method("POST")
-        .uri("/api/v1/recordings/8018190777")
-        .header("X-API-Key", TEST_UPLOAD_KEY)
-        .header("Content-Type", ct)
-        .body(Body::from(body))
-        .unwrap();
-    assert_eq!(app.request(req).await.status(), StatusCode::CREATED);
-
-    // Create a coach user and a viewer user
-    for (u, role) in [("headcoach", "coach"), ("player1", "viewer")] {
-        let req = Request::builder()
-            .method("POST")
-            .uri("/web/api/users")
-            .header("X-Real-IP", "203.0.113.10")
-            .header("Authorization", &admin_auth)
-            .header("Content-Type", "application/json")
-            .body(Body::from(format!(
-                r#"{{"username":"{u}","password":"secure-pass-123","role":"{role}"}}"#
-            )))
-            .unwrap();
-        assert_eq!(app.request(req).await.status(), StatusCode::CREATED);
-    }
-
-    let coach_auth = basic_auth_header("headcoach", "secure-pass-123");
-    let viewer_auth = basic_auth_header("player1", "secure-pass-123");
-
-    // Viewer CANNOT save coach notes (403 Forbidden)
-    let req = Request::builder()
-        .method("PUT")
-        .uri("/pov/api/notes/8018190777")
-        .header("X-Real-IP", "203.0.113.10")
-        .header("Authorization", &viewer_auth)
-        .header("Content-Type", "application/json")
-        .body(Body::from(r#"{"notes":"[01:20] Nice freeze"}"#))
-        .unwrap();
-    assert_eq!(app.request(req).await.status(), StatusCode::FORBIDDEN);
-
-    // Coach CAN save notes (200 OK)
-    let req = Request::builder()
-        .method("PUT")
-        .uri("/pov/api/notes/8018190777")
-        .header("X-Real-IP", "203.0.113.10")
-        .header("Authorization", &coach_auth)
-        .header("Content-Type", "application/json")
-        .body(Body::from(r#"{"notes":"[04:12] Reset before dragon"}"#))
-        .unwrap();
-    let resp = app.request(req).await;
-    assert_eq!(resp.status(), StatusCode::OK);
-
-    // Viewer sees the saved notes in /pov/api/matches
-    let req = Request::builder()
-        .uri("/pov/api/matches")
-        .header("X-Real-IP", "203.0.113.10")
-        .header("Authorization", &viewer_auth)
-        .body(Body::empty())
-        .unwrap();
-    let resp = app.request(req).await;
-    assert_eq!(resp.status(), StatusCode::OK);
-    let matches: Vec<Value> =
-        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(matches[0]["coach_notes"], "[04:12] Reset before dragon");
-    assert_eq!(matches[0]["coach_notes_updated_by"], "headcoach");
 }

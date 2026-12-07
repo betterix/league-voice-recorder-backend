@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2] - 2026-12-07
+
+### Changed
+- **Moved Screen Recording / POV Feature to `feat/screen-recording`**:
+  - Removed `/pov` web player, MP4 upload/stream/delete endpoints, `ffmpeg` dependency, `game_data/{game_id}.json`, and `pov_videos` / `pov_notes` from `main` (preserved in `feat/screen-recording`).
+  - Kept all `/web` enhancements on `main`: multi-user `web_users` accounts (`viewer` / `coach` / `admin`), strong password generator, per-row password eye reveal, in-place password reset (`PATCH /web/api/users/{username}/password`), collapsible **Active Banned & Rate-Limited IPs** / **IP Activity & Traffic Stream** dropdowns, and embedded `web/assets/icon.*` favicons.
+
 ## [1.4.1] - 2026-12-07
 
 ### Changed

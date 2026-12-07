@@ -83,8 +83,6 @@ async fn test_discord_webhook_upload_and_filtering() {
         notes: Some("Game 1 vs GenG".to_string()),
         match_date: Some("2026-12-04".to_string()),
         sha256: "abc123".to_string(),
-        pov_count: 0,
-        povs: None,
     };
 
     // Trigger upload (enabled), delete (disabled), and security (enabled)

@@ -132,10 +132,6 @@ All endpoints require the `X-API-Key` header with appropriate tier permissions:
 | **Download Recording** | `/api/v1/recordings/{game_id}/download` | `GET` | ✅ | ✅ | ✅ |
 | **Upload Recording** | `/api/v1/recordings/{game_id}` | `POST` | ❌ *(403)* | ✅ | ✅ |
 | **Delete Recording** | `/api/v1/recordings/{game_id}` | `DELETE` | ❌ *(403)* | ❌ *(403)* | ✅ |
-| **Upload POV Video (MP4)** | `/api/v1/recordings/{game_id}/pov` | `POST` | ✅ *(if MP3 exists)* | ✅ *(if MP3 exists)* | ✅ *(if MP3 exists)* |
-| **List Match POVs** | `/api/v1/recordings/{game_id}/povs` | `GET` | ✅ | ✅ | ✅ |
-| **Stream POV Video** | `/api/v1/recordings/{game_id}/pov/{champion}/stream` | `GET` | ✅ | ✅ | ✅ |
-| **Delete POV Video** | `/api/v1/recordings/{game_id}/pov/{champion}` | `DELETE` | ❌ *(403)* | ❌ *(403)* | ✅ |
 
 For complete schemas, request headers, query filters, and error representations, consult the [REST API Reference](docs/API_REFERENCE.md).
 

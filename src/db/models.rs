@@ -20,41 +20,6 @@ pub struct Recording {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PovVideoResponse {
-    pub champion: String,
-    pub filename: String,
-    pub file_size: i64,
-    pub sha256: String,
-    pub created_at: String,
-    pub stream_url: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct PovVideo {
-    pub id: i64,
-    pub game_id: String,
-    pub champion: String,
-    pub filename: String,
-    pub file_size: i64,
-    pub sha256: String,
-    pub created_at: String,
-}
-
-impl From<PovVideo> for PovVideoResponse {
-    fn from(p: PovVideo) -> Self {
-        let stream_url = format!("/api/v1/recordings/{}/pov/{}/stream", p.game_id, p.champion);
-        Self {
-            champion: p.champion,
-            filename: p.filename,
-            file_size: p.file_size,
-            sha256: p.sha256,
-            created_at: p.created_at,
-            stream_url,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecordingMetadataResponse {
     pub game_id: String,
     pub filename: String,
@@ -67,9 +32,6 @@ pub struct RecordingMetadataResponse {
     pub notes: Option<String>,
     pub match_date: Option<String>,
     pub sha256: String,
-    pub pov_count: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub povs: Option<Vec<PovVideoResponse>>,
 }
 
 impl From<Recording> for RecordingMetadataResponse {
@@ -86,8 +48,6 @@ impl From<Recording> for RecordingMetadataResponse {
             notes: r.notes,
             match_date: r.match_date,
             sha256: r.sha256,
-            pov_count: 0,
-            povs: None,
         }
     }
 }

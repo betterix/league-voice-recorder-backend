@@ -7,16 +7,14 @@ use tracing::warn;
 
 use crate::api::recordings::{UpdateRecordingMetadataRequest, apply_metadata_update};
 use crate::audio::storage::{
-    build_range_download_response, delete_all_povs_for_game, delete_game_data_file,
-    delete_recording_file, stream_save_upload, validate_game_id,
+    build_range_download_response, delete_recording_file, stream_save_upload, validate_game_id,
 };
-use crate::bot_shield::is_local_or_private;
 use crate::db::models::{
     IPActivity, Recording, RecordingMetadataResponse, WebUser, WebUserResponse, now_iso,
 };
 use crate::web::auth::{
-    extract_basic_auth, hash_web_password, is_country_allowed, is_explicitly_whitelisted_ip,
-    is_web_ip_allowed, verify_basic_auth, verify_web_password,
+    extract_basic_auth, hash_web_password, is_web_ip_allowed, verify_basic_auth,
+    verify_web_password,
 };
 use crate::{AppState, ClientIp};
 
@@ -168,99 +166,6 @@ pub async fn check_web_auth_with_role(
             [(
                 header::WWW_AUTHENTICATE,
                 "Basic realm=\"League Voice Recorder Dashboard\"",
-            )],
-            Json(serde_json::json!({ "detail": "Authentication required" })),
-        )
-            .into_response()),
-    }
-}
-
-pub async fn check_pov_auth(
-    client_ip: &str,
-    headers: &HeaderMap,
-    state: &AppState,
-) -> Result<(String, String), Response> {
-    if !state.config.web_enabled {
-        return Err((StatusCode::NOT_FOUND, "Not Found").into_response());
-    }
-
-    // /pov access rule: if WEB_ALLOWED_COUNTRIES is set, restrict to those countries (plus local/explicitly whitelisted IPs);
-    // if WEB_ALLOWED_COUNTRIES is empty, allow access from any country (protected by Basic Auth).
-    let explicit_ok = is_local_or_private(client_ip)
-        || is_explicitly_whitelisted_ip(client_ip, &state.config.web_allowed_ips);
-
-    if !explicit_ok && !state.config.web_allowed_countries.trim().is_empty() {
-        let country = state
-            .ip_intel
-            .lookup_country(Some(&state.db), client_ip)
-            .await
-            .unwrap_or_default();
-        if !is_country_allowed(&country, &state.config.web_allowed_countries) {
-            warn!(
-                "{client_ip} - Geo-blocked /pov access (country='{country}', allowed='{}') (cloaked 404)",
-                state.config.web_allowed_countries
-            );
-            return Err((StatusCode::NOT_FOUND, "Not Found").into_response());
-        }
-    }
-
-    // Check if IP is blocked
-    let (is_blocked, remaining) = state.rate_limiter.is_ip_blocked(client_ip);
-    if is_blocked {
-        return Err((
-            StatusCode::TOO_MANY_REQUESTS,
-            [(header::RETRY_AFTER, remaining.to_string())],
-            Json(serde_json::json!({
-                "detail": format!("Too many failed attempts. Try again in {remaining} seconds.")
-            })),
-        )
-            .into_response());
-    }
-
-    // HTTP Basic Auth against primary .env admin OR web_users created in /web
-    match extract_basic_auth(headers) {
-        Some((user, pass)) => {
-            if verify_basic_auth(&user, &pass, &state.config) {
-                return Ok((user, "admin".to_string()));
-            }
-
-            if let Ok(Some(db_user)) = sqlx::query_as::<_, WebUser>(
-                "SELECT id, username, password_hash, password_plain, role, created_at FROM web_users WHERE username = ?1",
-            )
-            .bind(&user)
-            .fetch_optional(&state.db)
-            .await
-                && verify_web_password(&pass, &db_user.password_hash)
-            {
-                return Ok((db_user.username, db_user.role));
-            }
-
-            warn!("{client_ip} - /pov Basic Auth failed for user '{user}'");
-            state
-                .rate_limiter
-                .record_auth_failure(
-                    Some(&state.db),
-                    client_ip,
-                    state.config.auth_failure_limit_per_minute,
-                    60.0,
-                    state.config.auth_block_duration_minutes,
-                )
-                .await;
-            Err((
-                StatusCode::UNAUTHORIZED,
-                [(
-                    header::WWW_AUTHENTICATE,
-                    "Basic realm=\"League Voice Recorder POV Player\"",
-                )],
-                Json(serde_json::json!({ "detail": "Invalid username or password" })),
-            )
-                .into_response())
-        }
-        None => Err((
-            StatusCode::UNAUTHORIZED,
-            [(
-                header::WWW_AUTHENTICATE,
-                "Basic realm=\"League Voice Recorder POV Player\"",
             )],
             Json(serde_json::json!({ "detail": "Authentication required" })),
         )
@@ -737,8 +642,6 @@ pub async fn web_upload_recording(
         notes,
         match_date: None,
         sha256: processed.sha256,
-        pov_count: 0,
-        povs: None,
     };
 
     state.discord.notify_upload(&metadata, "Web Dashboard");
@@ -772,8 +675,6 @@ pub async fn web_delete_recording(
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()).into_response())?;
 
     delete_recording_file(&clean_id, &state.config.storage_dir).await;
-    delete_all_povs_for_game(&clean_id, &state.config.storage_dir).await;
-    delete_game_data_file(&clean_id, &state.config.storage_dir).await;
     let _ = sqlx::query("DELETE FROM recordings WHERE game_id = ?1")
         .bind(&clean_id)
         .execute(&state.db)
