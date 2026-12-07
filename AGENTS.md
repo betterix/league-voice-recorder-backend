@@ -16,12 +16,12 @@ It enables competitive esports teams, players, coaches, and analysts to:
 
 ---
 
-## 2. 🧭 Core Architecture & Design Principles (v1.3.x)
+## 2. 🧭 Core Architecture & Design Principles (v1.4.x)
 
 ### 2.1 Pure Rust Axum Engine & Ultra-Low Footprint
 - **Engine**: Rewritten entirely in pure Rust using [Axum 0.8](https://github.com/tokio-rs/axum) and [Tokio](https://tokio.rs/).
 - **Resource Footprint**: Consumes **~10 MiB resident RAM** for the Rust backend (**~18 MiB** total container RAM with optional Fail2ban enabled), compared to ~150 MiB for the legacy Python backend.
-- **Deprecation of Legacy Versions**: Versions prior to 1.3.x (e.g. 1.2.x Python FastAPI) are completely deprecated, incompatible, and unsupported. All development and production deployments strictly target the 1.3.x stream on the `main` branch.
+- **Deprecation of Legacy Versions**: Versions prior to 1.3.x (e.g. 1.2.x Python FastAPI) are completely deprecated, incompatible, and unsupported. All development and production deployments strictly target the 1.4.x stream on the `main` branch.
 
 ### 2.2 Direct-Port Ingress (Native TLS 1.3)
 - **Direct Internet Exposure**: Runs directly on port `8443` (TCP) over HTTPS.
@@ -56,7 +56,7 @@ All authenticated API endpoints require the `X-API-Key` HTTP header:
 
 ```text
 league-voice-recorder-backend/
-├── Cargo.toml                # Project dependencies, build targets, and metadata (v1.3.x)
+├── Cargo.toml                # Project dependencies, build targets, and metadata (v1.4.x)
 ├── Cargo.lock                # Deterministic dependency lockfile
 ├── Dockerfile                # Multi-stage hardened Alpine container (UID 10001 appuser)
 ├── docker-compose.yml        # Production Docker compose configuration
@@ -66,7 +66,7 @@ league-voice-recorder-backend/
 ├── LICENSE                   # GNU Affero General Public License v3.0 (AGPL-3.0)
 ├── CODE_OF_CONDUCT.md        # Contributor Covenant v2.1 code of conduct
 ├── CONTRIBUTING.md           # Contribution guidelines, code standards, CI verification
-├── SECURITY.md               # Security policy: 1.3.x support statement, vulnerability reporting
+├── SECURITY.md               # Security policy: 1.4.x support statement, vulnerability reporting
 ├── README.md                 # User guide, quickstart, badges, benchmarks, AGPL-3.0
 ├── AGENTS.md                 # Agent and developer instruction manual (this file)
 ├── .github/

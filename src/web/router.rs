@@ -100,8 +100,7 @@ pub async fn check_web_auth_with_role(
         return Err((StatusCode::NOT_FOUND, "Not Found").into_response());
     }
 
-    // 2. Country geolocation restriction (only if WEB_ALLOWED_COUNTRIES is set AND not using strict IP whitelist)
-    // Note: /web enforces strict WEB_ALLOWED_IPS; /pov uses check_pov_auth for country-only geo access.
+    // 1. IP Whitelist - cloak with 404 for unauthorized IPs
     if !is_web_ip_allowed(client_ip, &state.config.web_allowed_ips) {
         warn!(
             "{client_ip} - Unauthorized IP attempted to access cloaked web dashboard (cloaked 404)"

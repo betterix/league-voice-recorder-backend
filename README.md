@@ -49,12 +49,12 @@
 ## 🛡️ Supported Versions & Security
 
 > [!IMPORTANT]
-> **Version 1.3.x is the latest and officially supported release stream.**  
-> We strongly recommend all teams run **v1.3.x**. Legacy releases (< 1.3.0, including the old Python prototype) are **deprecated, incompatible, inefficient, and can be unsafe**. See [SECURITY.md](SECURITY.md) for full details.
+> **Version 1.4.x is the latest and officially supported release stream.**  
+> We strongly recommend all teams run **v1.4.x**. Legacy releases (< 1.3.0, including the old Python prototype) are **deprecated, incompatible, inefficient, and can be unsafe**. See [SECURITY.md](SECURITY.md) for full details.
 
 | Version | Status | Memory (RAM) | TLS 1.3 | Engine |
 | :--- | :---: | :---: | :---: | :--- |
-| **`v1.3.x`** (Latest) | 🟢 **Active / Recommended** | **~10 MiB** *(~18 MiB w/ Fail2ban)* | Native Direct Port | Pure Rust (Axum 0.8 + Tokio) |
+| **`v1.4.x`** (Latest) | 🟢 **Active / Recommended** | **~10 MiB** *(~18 MiB w/ Fail2ban)* | Native Direct Port | Pure Rust (Axum 0.8 + Tokio) |
 | `v1.2.x` | 🔴 **End-of-Life / Incompatible** | ~150 MiB | Reverse Proxy Required | Python (FastAPI + Uvicorn) |
 | `< v1.2.0` | 🔴 **End-of-Life** | Legacy | None | Prototype |
 
