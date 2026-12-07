@@ -8,9 +8,6 @@
   - Skips re-encoding for `av1`, `hevc`, or streams already `<= 2 Mbps` (applying instant `< 0.3s` `+faststart` only).
   - Uses faster `libsvtav1 -preset 10 -crf 38 -g 240 -threads 2` + `libopus 64k` on larger H.264/high-bitrate uploads.
 
-### Added
-- **[docs/FUTURE_IDEAS.md](docs/FUTURE_IDEAS.md)**: Documented the optimal AWS architecture (`t4g.nano` + IAM Role + private S3 + Glacier Instant Retrieval Lifecycle + Presigned `PUT` + CloudFront OAC Signed URLs) and S3-compatible alternatives.
-
 ## [1.4.0] - 2026-12-06
 
 ### Added
