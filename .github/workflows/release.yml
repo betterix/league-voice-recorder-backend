@@ -98,6 +98,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: 📥 Check out repository
+        uses: actions/checkout@v7
+
       - name: 📥 Download all digests
         uses: actions/download-artifact@v8
         with:
@@ -126,7 +129,7 @@ jobs:
 
           VERSION_TAG="${GITHUB_REF_NAME#v}"
           if [ -z "$VERSION_TAG" ] || [ "$VERSION_TAG" = "main" ]; then
-            VERSION_TAG="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+            VERSION_TAG="$(grep -m1 '^version = ' "${GITHUB_WORKSPACE}/Cargo.toml" | cut -d'"' -f2)"
           fi
 
           docker buildx imagetools create \
