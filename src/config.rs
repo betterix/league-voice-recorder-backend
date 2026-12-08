@@ -14,6 +14,7 @@ pub const INSECURE_KEY_SUBSTRINGS: &[&str] = &[
 pub struct Config {
     pub domain_name: String,
     pub port: u16,
+    pub reuse_port: bool,
     pub environment: String,
 
     pub storage_dir: PathBuf,
@@ -143,10 +144,14 @@ impl Config {
             .filter(|s| !s.is_empty());
         let discord_notify_events =
             env::var("DISCORD_NOTIFY_EVENTS").unwrap_or_else(|_| "upload,security".to_string());
+        let reuse_port = env::var("REUSE_PORT")
+            .map(|v| v.eq_ignore_ascii_case("true") || v == "1")
+            .unwrap_or(false);
 
         let cfg = Self {
             domain_name,
             port,
+            reuse_port,
             environment,
             storage_dir,
             db_dir,

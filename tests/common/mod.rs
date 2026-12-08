@@ -40,6 +40,7 @@ impl TestApp {
         let config = Config {
             domain_name: "voice.example.com".to_string(),
             port: 8443,
+            reuse_port: false,
             environment: "test".to_string(),
             storage_dir,
             db_dir: db_dir.clone(),

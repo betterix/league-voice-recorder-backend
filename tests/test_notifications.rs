@@ -12,6 +12,7 @@ fn test_config_with_webhook(url: Option<String>, events: &str) -> Config {
     Config {
         domain_name: "voice.example.com".to_string(),
         port: 8443,
+        reuse_port: false,
         environment: "test".to_string(),
         storage_dir: temp.path().join("recordings"),
         db_dir: temp.path().join("db"),

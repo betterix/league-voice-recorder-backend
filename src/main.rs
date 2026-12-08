@@ -82,25 +82,89 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = create_app(state);
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
+    let std_listener = bind_tcp_listener(addr, config.reuse_port)?;
 
     if cert_path.exists() && key_path.exists() {
         let rustls_config = RustlsConfig::from_pem_file(cert_path, key_path).await?;
-        info!("Listening on https://{} (native TLS 1.3 direct port)", addr);
-        axum_server::bind_rustls(addr, rustls_config)
+        let handle = axum_server::Handle::new();
+        let shutdown_handle = handle.clone();
+        tokio::spawn(async move {
+            shutdown_signal().await;
+            info!("Shutdown signal received — draining active connections...");
+            shutdown_handle.graceful_shutdown(Some(std::time::Duration::from_secs(30)));
+        });
+
+        info!(
+            "Listening on https://{} (native TLS 1.3 direct port, reuse_port={})",
+            addr, config.reuse_port
+        );
+        axum_server::from_tcp_rustls(std_listener, rustls_config)?
+            .handle(handle)
             .serve(app.into_make_service_with_connect_info::<SocketAddr>())
             .await?;
     } else {
         warn!(
-            "Starting server in unencrypted HTTP mode on http://{} (development/test only)",
-            addr
+            "Starting server in unencrypted HTTP mode on http://{} (development/test only, reuse_port={})",
+            addr, config.reuse_port
         );
-        let listener = tokio::net::TcpListener::bind(addr).await?;
+        std_listener.set_nonblocking(true)?;
+        let listener = tokio::net::TcpListener::from_std(std_listener)?;
         axum::serve(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),
         )
+        .with_graceful_shutdown(shutdown_signal())
         .await?;
     }
 
     Ok(())
+}
+
+/// Bind a TCP listener with optional `SO_REUSEPORT` (Linux/Unix) so multiple
+/// replicas can share the same host port for zero-downtime rolling updates.
+fn bind_tcp_listener(
+    addr: SocketAddr,
+    reuse_port: bool,
+) -> Result<std::net::TcpListener, Box<dyn std::error::Error>> {
+    use socket2::{Domain, Protocol, Socket, Type};
+
+    let domain = if addr.is_ipv4() {
+        Domain::IPV4
+    } else {
+        Domain::IPV6
+    };
+    let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
+    socket.set_reuse_address(true)?;
+
+    #[cfg(unix)]
+    if reuse_port {
+        socket.set_reuse_port(true)?;
+    }
+
+    socket.bind(&addr.into())?;
+    socket.listen(1024)?;
+    Ok(socket.into())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sig) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sig.recv().await;
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
 }
