@@ -1029,56 +1029,14 @@ cargo build --release
 </li>
 </ol>
 <hr />
-<h2>6. Container-Level Fail2ban Integration (<code>ENABLE_FAIL2BAN</code>)</h2>
-<p>For environments requiring active kernel/firewall packet rejection directly inside the container, an optional <strong>Fail2ban service</strong> is integrated into the production image.</p>
-<h3>6.1 Conditional Activation (Disabled by Default)</h3>
-<p>To preserve the minimal ~10 MiB resident footprint, Fail2ban is <strong>strictly optional and only starts if explicitly enabled</strong> (adding ~8 MiB for a ~18 MiB total container footprint):
-- <strong>Disabled (<code>ENABLE_FAIL2BAN=0</code> or omitted)</strong>: The container entrypoint executes the Rust binary directly as unprivileged <code>appuser</code> (PID 1) with zero daemon overhead.
-- <strong>Enabled (<code>ENABLE_FAIL2BAN=1</code> or <code>true</code>)</strong>: The entrypoint boots <code>fail2ban-server</code> in the background, sets up graceful shutdown traps, and streams structured access logs to <code>/var/log/league-backend/access.log</code>.</p>
-<h3>6.2 Docker Compose Configuration</h3>
-<p>To enable Fail2ban, provide <code>ENABLE_FAIL2BAN=1</code> and <code>cap_add: [NET_ADMIN]</code> in your <code>docker-compose.yml</code>:</p>
-<pre><code class="language-yaml">services:
-  league-scrim-backend:
-    image: ghcr.io/betterix/league-voice-recorder-backend:latest
-    environment:
-      - ENABLE_FAIL2BAN=1
-    cap_add:
-      - NET_ADMIN
-    volumes:
-      - ./data/recordings:/app/data/recordings
-      - ./data/db:/app/data/db
-      - ./certs:/app/certs:ro
-      - ./fail2ban-jail.local:/etc/fail2ban/jail.d/user-jail.local:ro
-</code></pre>
-<h3>6.3 Custom Jail Overrides (<code>fail2ban-jail.local</code>)</h3>
-<p>Following the <a href="https://github.com/docker-mailserver/docker-mailserver">Docker Mailserver</a> configuration pattern, user overrides can be mounted into <code>/etc/fail2ban/jail.d/user-jail.local:ro</code>:</p>
-<pre><code class="language-ini">[DEFAULT]
-bantime  = 1d
-bantime.increment = true
-bantime.multipliers = 1 2 4 8 16 32 64
-bantime.maxtime = 4w
-findtime = 10m
-maxretry = 3
-ignoreip = 127.0.0.1/8 ::1
-
-[league-backend]
-enabled  = true
-port     = 8443
-filter   = league-backend
-logpath  = /var/log/league-backend/access.log
-maxretry = 3
-findtime = 10m
-bantime  = 1d
-</code></pre>
-<h3>6.4 How It Works</h3>
-<ol>
-<li>Axum structured access logs stream to <code>/var/log/league-backend/access.log</code>.</li>
-<li>Fail2ban's <code>league-backend</code> filter continuously parses for authentication failures and repeated client errors (<code>401</code>, <code>403</code>, <code>429</code>).</li>
-<li>Upon exceeding <code>maxretry</code> (default: 3 failures within 10 minutes), Fail2ban inserts an <code>iptables</code> rule into the <code>f2b-league-backend</code> chain:
-   <code>text
-   REJECT all -- 203.0.113.88  0.0.0.0/0  reject-with icmp-port-unreachable</code></li>
-<li>Blocked packets are rejected at the container's network stack before initiating TLS 1.3 handshakes.</li>
-</ol>
+<h2>6. Built-in Rust HTTP Error Banning (Rootless, Zero Python)</h2>
+<p>As of <strong>v1.4.3</strong>, external Python <code>fail2ban</code> and <code>NET_ADMIN</code> / root container privileges are completely removed. The same protection is enforced natively inside the Rust middleware (<code>InMemoryRateLimiter::record_http_error_ban</code>):</p>
+<ul>
+<li><strong>Trigger</strong>: <code>3</code> HTTP <code>401</code>, <code>403</code>, or <code>429</code> responses from any untrusted IP within a <code>10m</code> (<code>600s</code>) sliding window.</li>
+<li><strong>Action</strong>: Automatically bans the offending IP for <code>1 day</code> (<code>86400s</code>), returning <code>429 Too Many Requests</code> with <code>Retry-After</code> on all subsequent requests and sending a Discord security notification (when configured).</li>
+<li><strong>Exemptions</strong>: Loopback (<code>127.0.0.1</code>, <code>::1</code>) and <code>WEB_ALLOWED_IPS</code> management hosts are exempt.</li>
+<li><strong>Rootless Container</strong>: The production container runs strictly as unprivileged <code>appuser</code> (<code>10001</code>) with <code>read_only: true</code> and zero <code>NET_ADMIN</code> capability.</li>
+</ul>
         </div>
       </section>
     

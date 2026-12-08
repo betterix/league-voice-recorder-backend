@@ -20,6 +20,7 @@ pub struct InMemoryRateLimiter {
     upload_requests: Arc<DashMap<String, Vec<Instant>>>,
     auth_failures: Arc<DashMap<String, Vec<Instant>>>,
     probe_failures: Arc<DashMap<String, Vec<Instant>>>,
+    http_error_failures: Arc<DashMap<String, Vec<Instant>>>,
     blocked_ips: Arc<DashMap<String, (Instant, String)>>,
     persistent_banned_ips: Arc<DashMap<String, PersistentBanInfo>>,
 }
@@ -37,6 +38,7 @@ impl InMemoryRateLimiter {
             upload_requests: Arc::new(DashMap::new()),
             auth_failures: Arc::new(DashMap::new()),
             probe_failures: Arc::new(DashMap::new()),
+            http_error_failures: Arc::new(DashMap::new()),
             blocked_ips: Arc::new(DashMap::new()),
             persistent_banned_ips: Arc::new(DashMap::new()),
         }
@@ -216,11 +218,40 @@ impl InMemoryRateLimiter {
         false
     }
 
+    /// Track HTTP 401/403/429 responses for an untrusted IP and apply a 1-day (86400s)
+    /// temporary ban once 3 such responses occur within a 10-minute (600s) window.
+    pub fn record_http_error_ban(&self, ip: &str, status_code: u16) -> Option<String> {
+        const MAX_ERRORS: usize = 3;
+        const WINDOW: Duration = Duration::from_secs(600); // 10 minutes
+        const BAN_DURATION: Duration = Duration::from_secs(86_400); // 1 day
+
+        let now = Instant::now();
+        let mut entry = self.http_error_failures.entry(ip.to_string()).or_default();
+        Self::cleanup_old_timestamps(&mut entry, WINDOW);
+        entry.push(now);
+        let error_count = entry.len();
+
+        if error_count >= MAX_ERRORS {
+            drop(entry);
+            self.http_error_failures.remove(ip);
+            let reason = format!(
+                "Repeated security/rate-limit errors ({error_count}x HTTP 401/403/429 in 10m; last: {status_code})"
+            );
+            let blocked_until = Instant::now() + BAN_DURATION;
+            self.blocked_ips
+                .insert(ip.to_string(), (blocked_until, reason.clone()));
+            warn!("🚨 IP {} BANNED for 1d (86400s): {}", ip, reason);
+            return Some(reason);
+        }
+        None
+    }
+
     pub async fn unblock_ip(&self, pool: Option<&DbPool>, ip: &str) -> bool {
         let removed_temp = self.blocked_ips.remove(ip).is_some();
         let mut removed_perm = self.persistent_banned_ips.remove(ip).is_some();
         self.probe_failures.remove(ip);
         self.auth_failures.remove(ip);
+        self.http_error_failures.remove(ip);
         self.general_requests.remove(ip);
         self.upload_requests.remove(ip);
 
@@ -329,6 +360,7 @@ impl InMemoryRateLimiter {
         self.upload_requests.clear();
         self.auth_failures.clear();
         self.probe_failures.clear();
+        self.http_error_failures.clear();
         self.blocked_ips.clear();
         self.persistent_banned_ips.clear();
     }

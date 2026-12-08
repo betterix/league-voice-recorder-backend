@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.3] - 2026-12-08
+
+### Security & Changed
+- **Removed Python Fail2ban — Pure-Rust Rootless Enforcement**:
+  - Replaced external Python `fail2ban`, `iptables`, `su-exec`, `bash`, and `docker/entrypoint.sh` with native in-process enforcement in `InMemoryRateLimiter::record_http_error_ban` (`3x` HTTP `401`/`403`/`429` within `10m` -> `1d` ban for untrusted IPs).
+  - Container now runs strictly rootless as `appuser` (`10001`) with `read_only: true` and zero `NET_ADMIN` capability.
+  - Updated base runtime image to `alpine:3.25` (PR #7) and added `ARG CARGO_PROFILE=release` to `Dockerfile`.
+
 ## [1.4.2] - 2026-12-07
 
 ### Changed

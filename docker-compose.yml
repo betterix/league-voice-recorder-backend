@@ -11,14 +11,11 @@ services:
     env_file:
       - .env
     environment:
-      - ENABLE_FAIL2BAN=${ENABLE_FAIL2BAN:-1}
       - RUST_LOG=${RUST_LOG:-info,rustls=error}
     volumes:
       - ./data/recordings:/app/data/recordings
       - ./data/db:/app/data/db
       - ./certs:/app/certs:ro
-      - ./fail2ban-jail.local:/etc/fail2ban/jail.d/user-jail.local:ro
-    cap_add:
-      - NET_ADMIN
-    user: "0:0"
-    read_only: false
+    read_only: true
+    tmpfs:
+      - /tmp

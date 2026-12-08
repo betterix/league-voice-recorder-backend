@@ -80,62 +80,11 @@ The backend employs a two-tier hybrid classifier:
 
 ---
 
-## 6. Container-Level Fail2ban Integration (`ENABLE_FAIL2BAN`)
+## 6. Built-in Rust HTTP Error Banning (Rootless, Zero Python)
 
-For environments requiring active kernel/firewall packet rejection directly inside the container, an optional **Fail2ban service** is integrated into the production image.
+As of **v1.4.3**, external Python `fail2ban` and `NET_ADMIN` / root container privileges are completely removed. The same protection is enforced natively inside the Rust middleware (`InMemoryRateLimiter::record_http_error_ban`):
 
-### 6.1 Conditional Activation (Disabled by Default)
-To preserve the minimal ~10 MiB resident footprint, Fail2ban is **strictly optional and only starts if explicitly enabled** (adding ~8 MiB for a ~18 MiB total container footprint):
-- **Disabled (`ENABLE_FAIL2BAN=0` or omitted)**: The container entrypoint executes the Rust binary directly as unprivileged `appuser` (PID 1) with zero daemon overhead.
-- **Enabled (`ENABLE_FAIL2BAN=1` or `true`)**: The entrypoint boots `fail2ban-server` in the background, sets up graceful shutdown traps, and streams structured access logs to `/var/log/league-backend/access.log`.
-
-### 6.2 Docker Compose Configuration
-To enable Fail2ban, provide `ENABLE_FAIL2BAN=1` and `cap_add: [NET_ADMIN]` in your `docker-compose.yml`:
-
-```yaml
-services:
-  league-scrim-backend:
-    image: ghcr.io/betterix/league-voice-recorder-backend:latest
-    environment:
-      - ENABLE_FAIL2BAN=1
-    cap_add:
-      - NET_ADMIN
-    user: "0:0"
-    volumes:
-      - ./data/recordings:/app/data/recordings
-      - ./data/db:/app/data/db
-      - ./certs:/app/certs:ro
-      - ./fail2ban-jail.local:/etc/fail2ban/jail.d/user-jail.local:ro
-```
-
-### 6.3 Custom Jail Overrides (`fail2ban-jail.local`)
-Following the [Docker Mailserver](https://github.com/docker-mailserver/docker-mailserver) configuration pattern, user overrides can be mounted into `/etc/fail2ban/jail.d/user-jail.local:ro`:
-
-```ini
-[DEFAULT]
-bantime  = 1d
-bantime.increment = true
-bantime.multipliers = 1 2 4 8 16 32 64
-bantime.maxtime = 4w
-findtime = 10m
-maxretry = 3
-ignoreip = 127.0.0.1/8 ::1
-
-[league-backend]
-enabled  = true
-port     = 8443
-filter   = league-backend
-logpath  = /var/log/league-backend/access.log
-maxretry = 3
-findtime = 10m
-bantime  = 1d
-```
-
-### 6.4 How It Works
-1. Axum structured access logs stream to `/var/log/league-backend/access.log`.
-2. Fail2ban's `league-backend` filter continuously parses for authentication failures and repeated client errors (`401`, `403`, `429`).
-3. Upon exceeding `maxretry` (default: 3 failures within 10 minutes), Fail2ban inserts an `iptables` rule into the `f2b-league-backend` chain:
-   ```text
-   REJECT all -- 203.0.113.88  0.0.0.0/0  reject-with icmp-port-unreachable
-   ```
-4. Blocked packets are rejected at the container's network stack before initiating TLS 1.3 handshakes.
+- **Trigger**: `3` HTTP `401`, `403`, or `429` responses from any untrusted IP within a `10m` (`600s`) sliding window.
+- **Action**: Automatically bans the offending IP for `1 day` (`86400s`), returning `429 Too Many Requests` with `Retry-After` on all subsequent requests and sending a Discord security notification (when configured).
+- **Exemptions**: Loopback (`127.0.0.1`, `::1`) and `WEB_ALLOWED_IPS` management hosts are exempt.
+- **Rootless Container**: The production container runs strictly as unprivileged `appuser` (`10001`) with `read_only: true` and zero `NET_ADMIN` capability.

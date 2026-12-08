@@ -179,6 +179,13 @@ pub async fn security_middleware(
             )
             .await;
 
+            if let Some(ban_reason) = state
+                .rate_limiter
+                .record_http_error_ban(&client_ip, StatusCode::FORBIDDEN.as_u16())
+            {
+                state.discord.notify_security_ban(&client_ip, &ban_reason);
+            }
+
             return (
                 StatusCode::FORBIDDEN,
                 Json(serde_json::json!({
@@ -207,6 +214,13 @@ pub async fn security_middleware(
             "{client_ip} - \"{method} {full_target}\" 429 Too Many Requests ({:.2?}) - Rate limit exceeded: category={category}, retry_after={retry_after}s",
             latency
         );
+        if !is_trusted
+            && let Some(ban_reason) = state
+                .rate_limiter
+                .record_http_error_ban(&client_ip, StatusCode::TOO_MANY_REQUESTS.as_u16())
+        {
+            state.discord.notify_security_ban(&client_ip, &ban_reason);
+        }
         return (
             StatusCode::TOO_MANY_REQUESTS,
             [
@@ -245,6 +259,18 @@ pub async fn security_middleware(
                 latency
             );
         }
+    }
+
+    // 3x 401/403/429 in 10m -> 1d ban (replaces external fail2ban)
+    if (status_code == StatusCode::UNAUTHORIZED
+        || status_code == StatusCode::FORBIDDEN
+        || status_code == StatusCode::TOO_MANY_REQUESTS)
+        && !is_trusted
+        && let Some(ban_reason) = state
+            .rate_limiter
+            .record_http_error_ban(&client_ip, status_code.as_u16())
+    {
+        state.discord.notify_security_ban(&client_ip, &ban_reason);
     }
 
     // Heuristic probe tracker (400, 404, 405)
