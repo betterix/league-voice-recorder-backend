@@ -24,7 +24,7 @@ RUN cargo build --release && \
 # =============================================================================
 # Stage 2: Hardened Minimal Production Runtime
 # =============================================================================
-FROM alpine:3.24
+FROM alpine:3.25
 
 ARG APP_VERSION=1.4.2
 
