@@ -68,12 +68,28 @@ services:
     container_name: prod-lvr-backend-2
 ```
 
-Rolling update with zero downtime:
+Rolling update script (`update.sh`) for zero downtime:
 ```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+wait_healthy() {
+  local name="$1"
+  until [ "$(docker inspect -f '{{.State.Health.Status}}' "$name" 2>/dev/null || echo "starting")" = "healthy" ]; do
+    sleep 1
+  done
+}
+
 docker compose pull
+
 docker compose up -d --no-deps prod-lvr-backend-1
-until [ "$(docker inspect -f '{{.State.Health.Status}}' prod-lvr-backend-1)" = "healthy" ]; do sleep 1; done
+wait_healthy prod-lvr-backend-1
+
 docker compose up -d --no-deps prod-lvr-backend-2
+wait_healthy prod-lvr-backend-2
+
+docker compose ps
 ```
 
 ---
