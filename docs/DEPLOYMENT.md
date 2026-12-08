@@ -37,6 +37,45 @@ This document covers deployment options for the Rust backend: Docker Compose, na
    curl -k -H "X-API-Key: YOUR_UPLOAD_KEY" https://localhost:8443/api/v1/health
    ```
 
+### Zero-Downtime 2-Replica Production Setup (`REUSE_PORT=true`)
+On Linux, setting `REUSE_PORT=true` enables `SO_REUSEPORT` so two rootless replicas can share host port `8443` via `network_mode: host` with graceful `SIGTERM` connection draining (no reverse proxy or `nftables` required):
+
+```yaml
+x-lvr-common: &lvr-common
+  image: ghcr.io/betterix/league-voice-recorder-backend:latest
+  restart: unless-stopped
+  network_mode: host
+  env_file:
+    - .env
+  environment:
+    - RUST_LOG=info,rustls=error
+    - REUSE_PORT=true
+  volumes:
+    - ./data/recordings:/app/data/recordings
+    - ./data/db:/app/data/db
+    - ./certs:/app/certs:ro
+  read_only: true
+  tmpfs:
+    - /tmp
+
+services:
+  prod-lvr-backend-1:
+    <<: *lvr-common
+    container_name: prod-lvr-backend-1
+
+  prod-lvr-backend-2:
+    <<: *lvr-common
+    container_name: prod-lvr-backend-2
+```
+
+Rolling update with zero downtime:
+```bash
+docker compose pull
+docker compose up -d --no-deps prod-lvr-backend-1
+until [ "$(docker inspect -f '{{.State.Health.Status}}' prod-lvr-backend-1)" = "healthy" ]; do sleep 1; done
+docker compose up -d --no-deps prod-lvr-backend-2
+```
+
 ---
 
 ## 2. TLS Certificate Management
