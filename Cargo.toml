@@ -1,13 +1,13 @@
 [package]
 name = "league-voice-recorder-backend"
-version = "1.4.3"
+version = "1.4.4"
 edition = "2024"
 authors = ["Betterix"]
 license = "AGPL-3.0-or-later"
 description = "High-performance centralized remote audio storage service for League Voice Recorder"
 
 [dependencies]
-tokio = { version = "1.54", features = ["full"] }
+tokio = { version = "1.55", features = ["full"] }
 axum = { version = "0.8", features = ["multipart", "matched-path"] }
 axum-server = { version = "0.9", features = ["tls-rustls"] }
 rustls = { version = "0.23", features = ["aws-lc-rs"] }
@@ -21,7 +21,7 @@ hex = "0.4"
 subtle = "2.6"
 regex = "1.13"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
-uuid = { version = "1.29", features = ["v4", "fast-rng"] }
+uuid = { version = "1.30", features = ["v4", "fast-rng"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "time", "fmt"] }
 rcgen = "0.14"

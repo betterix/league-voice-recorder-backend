@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.4] - 2026-12-25
+
+### Changed & Dependencies
+- **Full Dependency & Toolchain Refresh**:
+  - Updated direct dependencies in `Cargo.toml` (`tokio` `1.54 -> 1.55`, `uuid` `1.29 -> 1.30`) and all lockfile dependencies (`aws-lc-rs` `1.19.0 -> 1.20.0`, `aws-lc-sys` `0.47.0 -> 0.48.0`, `hyper-rustls` `0.27.10 -> 0.27.11`, `hyper-util` `0.1.21 -> 0.1.22`, `thiserror` `2.0.21 -> 2.0.24`, `libc` `0.2.191 -> 0.2.192`, `mio` `1.2.5 -> 1.2.6`, `rand` `0.10.4 -> 0.10.5`, `tracing-core` `0.1.36 -> 0.1.37`, `pem` `4.0.0 -> 4.0.1`, `indexmap` `2.14.2 -> 2.15.0`, plus `cargo update` across 37 packages).
+  - Verified against Rust `1.101.0` with `cargo fmt`, `clippy`, full integration test suite, and rootless `alpine:3.25` container testing.
+
 ## [1.4.3] - 2026-12-08
 
 ### Security & Changed

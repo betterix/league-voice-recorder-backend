@@ -34,7 +34,7 @@ RUN if [ "$CARGO_PROFILE" = "release" ]; then \
 # =============================================================================
 FROM alpine:3.25
 
-ARG APP_VERSION=1.4.3
+ARG APP_VERSION=1.4.4
 
 LABEL org.opencontainers.image.title="League Voice Recorder Backend" \
     org.opencontainers.image.description="High-performance centralized direct-port scrim audio backend for League Voice Recorder" \
